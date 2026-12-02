@@ -14,8 +14,6 @@ use termusiclib::{
 };
 
 /// The Track's Id, stored in the playlist, which then can be used to fetch the full information
-///
-/// To get a Track's information, use [`TUITrackId::try_upgrade`] (or its specific forms).
 #[derive(Debug, Clone, PartialEq, Hash, Eq, PartialOrd, Ord)]
 pub enum TUITrackId {
     Track(PathBuf),
