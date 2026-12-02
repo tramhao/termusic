@@ -625,6 +625,10 @@ fn player_loop(
                 }
                 player.metadata_changed();
             }
+            PlayerCmd::TrackDataReady(_track) => {
+                // TODO: future commit
+                todo!();
+            }
         }
 
         cb.call();

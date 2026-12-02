@@ -28,6 +28,8 @@ pub mod player_cmd;
 mod playertrait;
 pub mod playlist;
 mod runinfo;
+mod server_trackloader;
+mod track_cache;
 
 #[macro_use]
 extern crate log;
