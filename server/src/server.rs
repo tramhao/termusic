@@ -688,6 +688,7 @@ fn player_eos(player: &mut GeneralPlayer, use_skip: bool) {
     drop(playlist);
     // skip the next one as it had already errored via enqueuement, no need to try again
     if use_skip {
+        player.run_info.write().take_enqueued();
         player.next();
     } else {
         player.start_play(true);
