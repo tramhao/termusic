@@ -12,13 +12,15 @@ use termusiclib::player::{
     PlayerProgress, PlayerTimeUnit, RunningStatus, TrackChangedInfo, UpdateEvents,
 };
 use termusiclib::podcast::db::Database as DBPod;
-use termusiclib::track::{MediaTypes, MediaTypesSimple, Track};
+use termusiclib::track::{Track, TrackId};
 use tokio::sync::broadcast;
 
 pub use backends::{Backend, BackendSelect};
 use player_cmd::PlayerCmdSender;
 pub use playertrait::{MediaInfo, PlayerTrait, Speed, SpeedSigned, Volume, VolumeSigned};
-pub use runinfo::RunInfo;
+pub use runinfo::{RunInfo, TrackType};
+pub use server_trackloader::{TrackLoadActor, TrackLoadActorSender};
+pub use track_cache::{SharedTrackCache, TrackCache};
 
 mod discord;
 mod mpris;
@@ -58,6 +60,10 @@ pub struct GeneralPlayer {
     pub backend: Backend,
     /// A reference to the server config.
     pub config: SharedServerSettings,
+    /// A reference to the shared track cache.
+    pub track_cache: SharedTrackCache,
+    /// A reference to the track loader actor for loading tracks asynchronously.
+    pub track_loader_tx: TrackLoadActorSender,
 
     /// The playlist.
     pub playlist: SharedPlaylist,
@@ -92,6 +98,7 @@ impl GeneralPlayer {
     ///
     /// - if connecting to the database fails
     /// - if config path creation fails
+    #[expect(clippy::too_many_arguments)]
     pub fn new_backend(
         backend: BackendSelect,
         config: SharedServerSettings,
@@ -100,6 +107,8 @@ impl GeneralPlayer {
         playlist: SharedPlaylist,
         run_info: SharedRunInfo,
         db_podcast: DBPod,
+        track_cache: SharedTrackCache,
+        track_loader_tx: TrackLoadActorSender,
     ) -> Result<Self> {
         let backend = Backend::new_select(backend, config.clone(), cmd_tx.clone());
 
@@ -128,6 +137,8 @@ impl GeneralPlayer {
         Ok(Self {
             backend,
             config,
+            track_cache,
+            track_loader_tx,
 
             playlist,
             run_info,
@@ -171,7 +182,7 @@ impl GeneralPlayer {
             // start mpris if new config has it enabled, but is not active yet
             let mut mpris = mpris::Mpris::new(self.cmd_tx.clone());
             // actually set the metadata of the currently playing track, otherwise the controls will work but no title or coverart will be set until next track
-            if let Some(track) = self.run_info.read().current_track() {
+            if let Some(TrackType::Present(track)) = self.run_info.read().current_track() {
                 mpris.set_track(track);
             }
             // the same for volume
@@ -187,7 +198,7 @@ impl GeneralPlayer {
             let discord = discord::Rpc::default();
 
             // actually set the metadata of the currently playing track, otherwise the controls will work but no title or coverart will be set until next track
-            if let Some(track) = self.run_info.read().current_track() {
+            if let Some(TrackType::Present(track)) = self.run_info.read().current_track() {
                 discord.set_track(track);
             }
 
@@ -261,7 +272,13 @@ impl GeneralPlayer {
             if enqueued_track.as_track_source() == track.as_track_source() {
                 info!("Starting seamless Track {track:#?}");
 
-                run_info.set_current_track(track.clone());
+                let track_type = self
+                    .track_cache
+                    .write()
+                    .try_get_track(track)
+                    .map_or(TrackType::Loading(track.clone()), TrackType::Present);
+
+                run_info.set_current_track(track_type);
                 drop(playlist);
                 drop(run_info);
                 self.set_track_mpris_discord();
@@ -281,7 +298,13 @@ impl GeneralPlayer {
 
             self.add_and_play(&track);
 
-            self.run_info.write().set_current_track(track);
+            let track_type = self
+                .track_cache
+                .write()
+                .try_get_track(&track)
+                .map_or(TrackType::Loading(track.clone()), TrackType::Present);
+
+            self.run_info.write().set_current_track(track_type);
 
             self.set_track_mpris_discord();
             self.player_restore_last_position();
@@ -311,29 +334,29 @@ impl GeneralPlayer {
     }
 
     /// Record that a track was started — bumps play count and last-played timestamp.
-    fn record_track_play(&self, track: &Track) {
-        if track.media_type() == MediaTypesSimple::Music
-            && let Some(path) = track.path()
-        {
-            let conn = self.db.get_connection();
-            if let Err(e) = track_ops::increment_total_play_count(&conn, path) {
-                warn!(
-                    "Failed to increment play count for {}: {e:#}",
-                    path.display()
-                );
-            }
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            if let Err(e) = track_ops::set_last_played_at(&conn, path, now) {
-                warn!("Failed to set last played at for {}: {e:#}", path.display());
-            }
+    fn record_track_play(&self, track: &TrackType) {
+        let TrackId::Track(path) = &track.as_track_id().expect("Expected to always succeed") else {
+            return;
+        };
+
+        let conn = self.db.get_connection();
+        if let Err(e) = track_ops::increment_total_play_count(&conn, path) {
+            warn!(
+                "Failed to increment play count for {}: {e:#}",
+                path.display()
+            );
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        if let Err(e) = track_ops::set_last_played_at(&conn, path, now) {
+            warn!("Failed to set last played at for {}: {e:#}", path.display());
         }
     }
 
     /// Set the current track for extra services like Media Control or discord.
-    fn set_track_mpris_discord(&mut self) {
-        if let Some(track) = self.run_info.read().current_track() {
+    pub fn set_track_mpris_discord(&mut self) {
+        if let Some(TrackType::Present(track)) = self.run_info.read().current_track() {
             if let Some(ref mut mpris) = self.mpris {
                 mpris.set_track(track);
             }
@@ -510,14 +533,19 @@ impl GeneralPlayer {
     ///
     /// if the underlying "seek" returns a error (which current never happens)
     pub fn seek_relative(&mut self, forward: bool) {
+        let track_read = self.run_info.read();
+        let track = track_read.current_track().and_then(TrackType::as_track);
+
+        // TODO: likely not ideal, but this should not be a issue for most cases
+        let Some(track) = track else {
+            warn!("Track is currently loading; seeking not available");
+            return;
+        };
+
         // fallback to 5 instead of not seeking at all
-        let track_len = self
-            .run_info
-            .read()
-            .current_track()
-            .and_then(Track::duration)
-            .unwrap_or(Duration::from_secs(5))
-            .as_secs();
+        let track_len = track.duration().unwrap_or(Duration::from_secs(5)).as_secs();
+
+        drop(track_read);
 
         let mut offset = self
             .config
@@ -534,14 +562,14 @@ impl GeneralPlayer {
     }
 
     /// Helper function to de-duplicate setting last position for a given track.
-    fn set_last_position(&self, track: &Track, to: Option<Duration>) -> Result<()> {
-        match track.inner() {
-            MediaTypes::Track(track_data) => {
-                track_ops::set_last_position(&self.db.get_connection(), track_data.path(), to)
-                    .with_context(|| track_data.path().to_string_lossy().to_string())?;
+    fn set_last_position(&self, track: &TrackId, to: Option<Duration>) -> Result<()> {
+        match track {
+            TrackId::Track(track_data) => {
+                track_ops::set_last_position(&self.db.get_connection(), track_data, to)
+                    .with_context(|| track_data.to_string_lossy().to_string())?;
             }
-            MediaTypes::Radio(_) => (),
-            MediaTypes::Podcast(_podcast_track_data) => {
+            TrackId::Radio(_) => (),
+            TrackId::Podcast(_podcast_track_data) => {
                 let to = to.unwrap_or_default();
                 self.db_podcast
                     .set_last_position(track, to)
@@ -553,6 +581,10 @@ impl GeneralPlayer {
     }
 
     /// Save the current track position to the database.
+    ///
+    /// # Panics
+    ///
+    /// If the `Track` and `TrackId` impls mismatch.
     #[allow(clippy::cast_sign_loss)]
     pub fn player_save_last_position(&mut self) {
         let run_info = self.run_info.read();
@@ -581,7 +613,10 @@ impl GeneralPlayer {
         };
 
         if time_before_save < position.as_secs() {
-            if let Err(err) = self.set_last_position(track, Some(position)) {
+            if let Err(err) = self.set_last_position(
+                &track.as_track_id().expect("Expected to always succeed"),
+                Some(position),
+            ) {
                 error!("Saving last_position failed. Error: {err:#?}");
             }
         } else {
@@ -590,6 +625,10 @@ impl GeneralPlayer {
     }
 
     /// Restore the last known track position for the current track.
+    ///
+    /// # Panics
+    ///
+    /// If the `Track` and `TrackId` impls mismatch.
     pub fn player_restore_last_position(&mut self) {
         let run_info = self.run_info.read();
         let Some(track) = run_info.current_track().cloned() else {
@@ -608,18 +647,17 @@ impl GeneralPlayer {
             .remember_position
             .is_enabled_for(track.media_type())
         {
-            match track.inner() {
-                MediaTypes::Track(track_data) => {
-                    let res =
-                        track_ops::get_last_position(&self.db.get_connection(), track_data.path());
+            match track.as_track_id().expect("Expected to always succeed!") {
+                TrackId::Track(track_path) => {
+                    let res = track_ops::get_last_position(&self.db.get_connection(), &track_path);
                     if let Ok(Some(last_pos)) = res {
                         self.seek_to(last_pos);
                         restored = true;
                     }
                 }
-                MediaTypes::Radio(_) => (),
-                MediaTypes::Podcast(_podcast_track_data) => {
-                    if let Ok(last_pos) = self.db_podcast.get_last_position(&track) {
+                TrackId::Radio(_) => (),
+                ref track_id @ TrackId::Podcast(ref _podcast_track_data) => {
+                    if let Ok(last_pos) = self.db_podcast.get_last_position(track_id) {
                         self.seek_to(last_pos);
                         restored = true;
                     }
@@ -633,8 +671,35 @@ impl GeneralPlayer {
         }
 
         // should we really reset here already instead of just waiting until either next track or exit?
-        if restored && let Err(err) = self.set_last_position(&track, None) {
+        if restored
+            && let Err(err) = self.set_last_position(
+                &track.as_track_id().expect("Expected to always succeed"),
+                None,
+            )
+        {
             error!("Resetting last_position failed. Error: {err:#?}");
+        }
+    }
+
+    /// Try to set the `current_track` to [`TrackType::Present`], if the ids match.
+    ///
+    /// Returns `true` if the value was successfully applied.
+    ///
+    /// # Panics
+    ///
+    /// If the `Track` and `TrackId` impls mismatch.
+    pub fn handle_loaded_current_track(&mut self, track: Arc<Track>) -> bool {
+        let mut run_info = self.run_info.write();
+        if let Some(TrackType::Loading(id)) = &run_info.current_track()
+            && *id == TrackId::from_track(&track).expect("Expected id to be valid!")
+        {
+            run_info.set_current_track(TrackType::Present(track));
+            drop(run_info);
+            self.set_track_mpris_discord();
+            true
+        } else {
+            warn!("Track data ready for a track that is not currently playing!");
+            false
         }
     }
 
@@ -666,11 +731,11 @@ impl GeneralPlayer {
 /// We dont implement [`PlayerTrait`] directly as we want to have those a a implementation detail and
 /// make functions available that should not be called directly.
 impl GeneralPlayer {
-    fn add_and_play(&mut self, track: &Track) {
+    fn add_and_play(&mut self, track: &TrackId) {
         self.get_player_mut().add_and_play(track);
     }
 
-    fn enqueue_next(&mut self, track: &Track) {
+    fn enqueue_next(&mut self, track: &TrackId) {
         self.run_info.write().set_enqueued(track.clone());
         self.get_player_mut().enqueue_next(track);
     }

@@ -3,11 +3,14 @@ use parking_lot::RwLock;
 use pathdiff::diff_paths;
 use rand::RngExt;
 use rand::seq::SliceRandom;
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt::{Display, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 
 use termusiclib::config::SharedServerSettings;
 use termusiclib::config::v2::server::LoopMode;
@@ -25,12 +28,13 @@ use termusiclib::player::protobuf;
 use termusiclib::player::protobuf::queue::{PlaylistState, SortCriterion, SortDirection};
 use termusiclib::player::{PlaylistAddTrackInfo, PlaylistRemoveTrackInfo};
 use termusiclib::podcast::{db::Database as DBPod, episode::Episode};
-use termusiclib::track::{MediaTypes, Track, TrackData};
-use termusiclib::utils::{filetype_supported, get_app_config_path, get_parent_folder};
+use termusiclib::track::TrackId;
+use termusiclib::utils::{get_app_config_path, get_parent_folder};
 
 use crate::SharedPlaylist;
 use crate::StreamTX;
 use crate::playlist::sorting::{ScoredTrack, score_track, sort_scored};
+use crate::server_trackloader::{ServerTrackLoadMsg, TrackLoadActorSender, UncachedCallbackSender};
 
 mod save_load;
 mod sorting;
@@ -38,7 +42,7 @@ mod sorting;
 #[derive(Debug)]
 pub struct Playlist {
     /// All tracks in the playlist
-    tracks: Vec<Track>,
+    tracks: Vec<TrackId>,
     /// Index into `tracks` of which the current playing track is
     current_track_index: usize,
     /// Index into `tracks` for the next track to play after the current.
@@ -92,7 +96,7 @@ impl Playlist {
     ///
     /// Does not modify the playlist.
     #[must_use]
-    pub fn get_current_track(&self) -> Option<&Track> {
+    pub fn get_current_track(&self) -> Option<&TrackId> {
         self.tracks.get(self.current_track_index)
     }
 
@@ -105,7 +109,7 @@ impl Playlist {
     /// Set the state so that the next track is the current track.
     ///
     /// If [`None`] is returned, this playlist is done playing.
-    pub fn next(&mut self, force_next: bool) -> Option<&Track> {
+    pub fn next(&mut self, force_next: bool) -> Option<&TrackId> {
         debug!("Playlist next");
         self.played_index.push(self.current_track_index);
 
@@ -124,7 +128,7 @@ impl Playlist {
     }
 
     /// Try to fetch the next track for enqueuing.
-    pub fn fetch_next(&mut self) -> Option<&Track> {
+    pub fn fetch_next(&mut self) -> Option<&TrackId> {
         if self.next_track_index.is_some() {
             return self.get_next_track();
         }
@@ -137,7 +141,7 @@ impl Playlist {
     /// Set the state so that the previous track is the current track.
     ///
     /// Uses `played_index` vec before generating a previous value.
-    pub fn previous(&mut self) -> Option<&Track> {
+    pub fn previous(&mut self) -> Option<&TrackId> {
         debug!("Playlist previous");
 
         let previous = match self.played_index.pop() {
@@ -157,7 +161,7 @@ impl Playlist {
     ///
     /// - if converting u64 to usize fails
     /// - if the given info's tracks mismatch with the actual playlist
-    pub fn set_play_specific(&mut self, info: &PlaylistPlaySpecific) -> Result<Option<&Track>> {
+    pub fn set_play_specific(&mut self, info: &PlaylistPlaySpecific) -> Result<Option<&TrackId>> {
         debug!("Playlist specific");
         let new_index =
             usize::try_from(info.track_index).context("convert track_index(u64) to usize")?;
@@ -166,18 +170,18 @@ impl Playlist {
             bail!("Index {new_index} is out of bound {}", self.tracks.len())
         };
 
-        Self::check_same_source(&info.id, track_at_idx.inner(), new_index)?;
+        Self::check_same_source(&info.id, track_at_idx, new_index)?;
 
         self.next_track_index = Some(new_index);
 
         Ok(self.next(true))
     }
 
-    /// Get the next track to play in this playlist.
+    /// Get the next track ID to play in this playlist.
     ///
     /// Does not modify the playlist.
     #[must_use]
-    pub fn get_next_track(&self) -> Option<&Track> {
+    pub fn get_next_track(&self) -> Option<&TrackId> {
         self.next_track_index.and_then(|v| self.tracks.get(v))
     }
 
@@ -204,7 +208,7 @@ impl Playlist {
     /// - when converting from u64 grpc values to usize fails
     /// - when there is no track-id
     /// - when reading a Track from path or podcast database fails
-    pub fn load_from_grpc(&mut self, info: PlaylistState, podcast_db: &DBPod) -> Result<()> {
+    pub fn load_from_grpc(&mut self, info: PlaylistState) -> Result<()> {
         let current_track_index = usize::try_from(info.current_track_index)
             .context("convert current_track_index(u64) to usize")?;
         let mut playlist_items = Vec::with_capacity(info.tracks.len());
@@ -222,14 +226,7 @@ impl Playlist {
                 bail!("Track does not have a id, which is required to load!");
             };
 
-            let track = match PlaylistTrackSource::try_from(id)? {
-                PlaylistTrackSource::Path(v) => Track::read_track_from_path(v)?,
-                PlaylistTrackSource::Url(v) => Track::new_radio(&v),
-                PlaylistTrackSource::PodcastUrl(v) => {
-                    let episode = podcast_db.get_episode_by_url(&v)?;
-                    Track::from_podcast_episode(&episode)
-                }
-            };
+            let track = TrackId::from_track_source(PlaylistTrackSource::try_from(id)?)?;
 
             playlist_items.push(track);
         }
@@ -281,32 +278,24 @@ impl Playlist {
     /// if they dont match
     fn check_same_source(
         info: &PlaylistTrackSource,
-        track_inner: &MediaTypes,
+        track_inner: &TrackId,
         at_index: usize,
     ) -> Result<()> {
         // Error style: "Error; expected INFO_TYPE; found PLAYLIST_TYPE"
         match (info, track_inner) {
-            (PlaylistTrackSource::Path(file_url), MediaTypes::Track(id)) => {
-                if Path::new(&file_url) != id.path() {
+            (PlaylistTrackSource::Path(file_url), TrackId::Track(id)) => {
+                if Path::new(&file_url) != id {
                     bail!(
                         "Path mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{}\"",
-                        id.path().display()
+                        id.display()
                     );
                 }
             }
-            (PlaylistTrackSource::Url(file_url), MediaTypes::Radio(id)) => {
-                if file_url != id.url() {
+            (PlaylistTrackSource::Url(file_url), TrackId::Radio(id))
+            | (PlaylistTrackSource::PodcastUrl(file_url), TrackId::Podcast(id)) => {
+                if file_url != id {
                     bail!(
-                        "URI mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{}\"",
-                        id.url()
-                    );
-                }
-            }
-            (PlaylistTrackSource::PodcastUrl(file_url), MediaTypes::Podcast(id)) => {
-                if file_url != id.url() {
-                    bail!(
-                        "URI mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{}\"",
-                        id.url()
+                        "URI mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{id}\"",
                     );
                 }
             }
@@ -411,27 +400,6 @@ impl Playlist {
         Ok(())
     }
 
-    /// Get the current track's Path/Url.
-    // TODO: refactor this function to likely return either a consistent URI format or a enum
-    // TODO: refactor to return a reference if possible
-    fn get_current_track_internal(&mut self) -> Option<String> {
-        let mut result = None;
-        if let Some(track) = self.get_current_track() {
-            match track.inner() {
-                MediaTypes::Track(track_data) => {
-                    result = Some(track_data.path().to_string_lossy().to_string());
-                }
-                MediaTypes::Radio(radio_track_data) => {
-                    result = Some(radio_track_data.url().to_string());
-                }
-                MediaTypes::Podcast(podcast_track_data) => {
-                    result = Some(podcast_track_data.url().to_string());
-                }
-            }
-        }
-        result
-    }
-
     /// Cycle through the loop modes and return the new mode.
     ///
     /// order:
@@ -494,17 +462,17 @@ impl Playlist {
     fn get_m3u_file(&self, parent_folder: &Path) -> String {
         let mut m3u = String::from("#EXTM3U\n");
         for track in &self.tracks {
-            let file = match track.inner() {
-                MediaTypes::Track(track_data) => {
-                    let path_relative = diff_paths(track_data.path(), parent_folder);
+            let file = match track {
+                TrackId::Track(track_data) => {
+                    let path_relative = diff_paths(track_data, parent_folder);
 
                     path_relative.map_or_else(
-                        || track_data.path().to_string_lossy(),
+                        || track_data.to_string_lossy(),
                         |v| v.to_string_lossy().to_string().into(),
                     )
                 }
-                MediaTypes::Radio(radio_track_data) => radio_track_data.url().into(),
-                MediaTypes::Podcast(podcast_track_data) => podcast_track_data.url().into(),
+                TrackId::Radio(radio_track_data) => radio_track_data.into(),
+                TrackId::Podcast(podcast_track_data) => podcast_track_data.into(),
             };
 
             let _ = writeln!(m3u, "{file}");
@@ -518,15 +486,14 @@ impl Playlist {
     ///
     /// This should never happen as a podcast url has already been a string, so conversion should not fail
     pub fn add_episode(&mut self, ep: &Episode) {
-        let track = Track::from_podcast_episode(ep);
-
-        let url = track.as_podcast().unwrap().url();
+        let source = PlaylistTrackSource::PodcastUrl(ep.url.clone());
+        let track = TrackId::from_track_source(source.clone()).expect("Convertion failed!");
 
         self.send_stream_ev_pl(UpdatePlaylistEvents::PlaylistAddTrack(
             PlaylistAddTrackInfo {
                 at_index: u64::try_from(self.tracks.len()).unwrap(),
                 // Note: Safe unwrap, as a podcast uri is always a uri, not a path (which has been a string before)
-                tracks: vec![PlaylistTrackSource::PodcastUrl(url.to_owned())],
+                tracks: vec![source],
             },
         ));
 
@@ -568,18 +535,20 @@ impl Playlist {
     pub fn add_track<T: AsRef<str>>(&mut self, track: &T) -> Result<(), PlaylistAddError> {
         let track_str = track.as_ref();
         if track_str.starts_with("http") {
-            let track = Self::track_from_uri(track_str);
+            let track = TrackId::from_track_source(PlaylistTrackSource::Url(track_str.to_string()))
+                .expect("Convertion failed!");
             self.tracks.push(track);
             self.is_modified = true;
             return Ok(());
         }
 
-        let track = Self::track_from_path(track_str)?;
+        let source = PlaylistTrackSource::Path(track_str.to_string());
+        let track = TrackId::from_track_source(source.clone()).expect("Convertion failed!");
 
         self.send_stream_ev_pl(UpdatePlaylistEvents::PlaylistAddTrack(
             PlaylistAddTrackInfo {
                 at_index: u64::try_from(self.tracks.len()).unwrap(),
-                tracks: vec![PlaylistTrackSource::Path(track_str.to_string())],
+                tracks: vec![source],
             },
         ));
 
@@ -594,22 +563,9 @@ impl Playlist {
     ///
     /// Also does not send any event.
     #[cfg(test)]
-    fn add_track_test(&mut self, track: Track) {
+    fn add_track_test(&mut self, track: TrackId) {
         self.tracks.push(track);
         self.is_modified = true;
-    }
-
-    /// Convert [`PlaylistTrackSource`] to [`Track`] by calling the correct functions.
-    ///
-    /// This mainly exist to de-duplicate this match and resulting error handling.
-    fn source_to_track(track_location: &PlaylistTrackSource, db_pod: &DBPod) -> Result<Track> {
-        let track = match track_location {
-            PlaylistTrackSource::Path(path) => Self::track_from_path(path)?,
-            PlaylistTrackSource::Url(uri) => Self::track_from_uri(uri),
-            PlaylistTrackSource::PodcastUrl(uri) => Self::track_from_podcasturi(uri, db_pod)?,
-        };
-
-        Ok(track)
     }
 
     /// Add Paths / Urls from the music service
@@ -626,7 +582,6 @@ impl Playlist {
     pub fn add_tracks(
         &mut self,
         tracks: PlaylistAddTrack,
-        db_pod: &DBPod,
     ) -> Result<(), PlaylistAddErrorCollection> {
         self.tracks.reserve(tracks.tracks.len());
         let at_index = usize::try_from(tracks.at_index).unwrap();
@@ -643,10 +598,10 @@ impl Playlist {
         if at_index >= self.len() {
             // insert tracks at the end
             for track_location in tracks.tracks {
-                let track = match Self::source_to_track(&track_location, db_pod) {
+                let track = match TrackId::from_track_source(track_location.clone()) {
                     Ok(v) => v,
                     Err(err) => {
-                        warn!("Error adding track: {err}");
+                        warn!("Error converting track source to track ID: {err}");
                         errors.push(err);
                         continue;
                     }
@@ -661,10 +616,10 @@ impl Playlist {
             let mut at_index = at_index;
             // insert tracks at position
             for track_location in tracks.tracks {
-                let track = match Self::source_to_track(&track_location, db_pod) {
+                let track = match TrackId::from_track_source(track_location.clone()) {
                     Ok(v) => v,
                     Err(err) => {
-                        warn!("Error adding track: {err}");
+                        warn!("Error converting track source to track ID: {err}");
                         errors.push(err);
                         continue;
                     }
@@ -731,7 +686,7 @@ impl Playlist {
                 bail!("Failed to get track at index \"{at_index}\"");
             };
 
-            Self::check_same_source(&input_track, track_at_idx.inner(), at_index)?;
+            Self::check_same_source(&input_track, track_at_idx, at_index)?;
 
             // verified that at index "at_index" the track is of the type and has the URI that was requested to be removed
             self.handle_remove(at_index);
@@ -745,41 +700,6 @@ impl Playlist {
         }
 
         Ok(())
-    }
-
-    /// Create a Track from a given Path
-    #[allow(clippy::unnecessary_debug_formatting)] // we want debug information about a path (especially have it escaped)
-    fn track_from_path(path_str: &str) -> Result<Track, PlaylistAddError> {
-        let path = Path::new(path_str);
-
-        if !filetype_supported(path) {
-            error!("unsupported filetype: {path:#?}");
-            let p = path.to_path_buf();
-            let ext = path.extension().map(|v| v.to_string_lossy().to_string());
-            return Err(PlaylistAddError::UnsupportedFileType(ext, p));
-        }
-
-        if !path.exists() {
-            return Err(PlaylistAddError::PathDoesNotExist(path.to_path_buf()));
-        }
-
-        let track = Track::read_track_from_path(path)
-            .map_err(|err| PlaylistAddError::ReadError(err, path.to_path_buf()))?;
-
-        Ok(track)
-    }
-
-    /// Create a Track from a given uri (radio only)
-    fn track_from_uri(uri: &str) -> Track {
-        Track::new_radio(uri)
-    }
-
-    /// Create a Track from a given podcast uri
-    fn track_from_podcasturi(uri: &str, db_pod: &DBPod) -> Result<Track> {
-        let ep = db_pod.get_episode_by_url(uri)?;
-        let track = Track::from_podcast_episode(&ep);
-
-        Ok(track)
     }
 
     /// Swap tracks based on [`PlaylistSwapTrack`]
@@ -803,8 +723,9 @@ impl Playlist {
         Ok(())
     }
 
+    /// Get all tracks in the playlist.
     #[must_use]
-    pub fn tracks(&self) -> &Vec<Track> {
+    pub fn tracks(&self) -> &Vec<TrackId> {
         &self.tracks
     }
 
@@ -861,7 +782,7 @@ impl Playlist {
     ///
     /// see [`as_grpc_playlist_tracks#Errors`](Self::as_grpc_playlist_tracks)
     pub fn shuffle(&mut self) {
-        let current_track_file = self.get_current_track_internal();
+        let current_track_file = self.get_current_track().cloned();
 
         self.tracks.shuffle(&mut rand::rng());
         self.is_modified = true;
@@ -894,8 +815,9 @@ impl Playlist {
         criterion: SortCriterion,
         direction: SortDirection,
         db: &Database,
+        loader: &TrackLoadActorSender,
     ) {
-        let current_track_file = self.get_current_track_internal();
+        let current_track_file = self.get_current_track().cloned();
         let now = if criterion == SortCriterion::Frecency {
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -908,14 +830,41 @@ impl Playlist {
         // take the original vec so we can consume tracks without cloning
         let orig_track = std::mem::take(&mut self.tracks);
 
+        let mut hashset = HashSet::with_capacity(orig_track.len());
+
+        for track in &orig_track {
+            hashset.insert(track.clone());
+        }
+
+        warn!(
+            "Needing to load full tracks for sorting, this might take a while! Tracks to load: {}",
+            hashset.len()
+        );
+
+        let token = CancellationToken::new();
+        let (cb_tx, cb_rx) = UncachedCallbackSender::new();
+        let _ = loader.send(ServerTrackLoadMsg::LoadUncached(hashset, token, cb_tx));
+
+        let resolved_tracks = match Handle::current().block_on(cb_rx) {
+            Ok(Ok(res)) => res,
+            Ok(Err(err)) => {
+                error!("Failed loading tracks for sorting! Error: {err}");
+                return;
+            }
+            Err(_) => {
+                warn!("Loader channel closed while waiting for data.");
+                return;
+            }
+        };
+
         // Another vec is necessary as score_track requires the returned key
         // to not be tied to a lifetime.
         let mut scored: Vec<ScoredTrack> = orig_track
             .into_iter()
-            .map(|t| score_track(t, criterion, db, now))
+            .map(|t| score_track(t, criterion, db, now, &resolved_tracks))
             .collect();
 
-        sort_scored(&mut scored, criterion, direction);
+        sort_scored(&mut scored, criterion, direction, &resolved_tracks);
 
         self.tracks = scored.into_iter().map(Into::into).collect();
         self.is_modified = true;
@@ -966,14 +915,9 @@ impl Playlist {
     }
 
     /// Find the index in the playlist for `item`, if it exists there.
-    fn find_index_from_file(&self, item: &str) -> Option<usize> {
+    fn find_index_from_file(&self, item: &TrackId) -> Option<usize> {
         for (index, track) in self.tracks.iter().enumerate() {
-            let file = match track.inner() {
-                MediaTypes::Track(track_data) => track_data.path().to_string_lossy(),
-                MediaTypes::Radio(radio_track_data) => radio_track_data.url().into(),
-                MediaTypes::Podcast(podcast_track_data) => podcast_track_data.url().into(),
-            };
-            if file == item {
+            if track == item {
                 return Some(index);
             }
         }
@@ -1002,12 +946,12 @@ impl Playlist {
     ///
     /// if usize cannot be converted to u64
     pub fn remove_deleted_items(&mut self) {
-        if let Some(current_track_file) = self.get_current_track_internal() {
+        if let Some(current_track_file) = self.get_current_track().cloned() {
             let len = self.tracks.len();
             let old_tracks = std::mem::replace(&mut self.tracks, Vec::with_capacity(len));
 
             for track in old_tracks {
-                let Some(path) = track.as_track().map(TrackData::path) else {
+                let TrackId::Track(path) = &track else {
                     continue;
                 };
 
@@ -1175,10 +1119,7 @@ impl Error for PlaylistAddErrorVec {}
 mod tests {
     use std::path::PathBuf;
 
-    use termusiclib::{
-        player::playlist_helpers::PlaylistTrackSource,
-        track::{MediaTypes, PodcastTrackData, RadioTrackData, TrackData},
-    };
+    use termusiclib::{player::playlist_helpers::PlaylistTrackSource, track::TrackId};
 
     use super::Playlist;
 
@@ -1186,27 +1127,19 @@ mod tests {
     fn should_pass_check_info() {
         let path = "/somewhere/file.mp3".to_string();
         let path2 = PathBuf::from(&path);
-        Playlist::check_same_source(
-            &PlaylistTrackSource::Path(path),
-            &MediaTypes::Track(TrackData::new(path2)),
-            0,
-        )
-        .unwrap();
+        Playlist::check_same_source(&PlaylistTrackSource::Path(path), &TrackId::Track(path2), 0)
+            .unwrap();
 
         let uri = "http://some.radio.com/".to_string();
         let uri2 = uri.clone();
-        Playlist::check_same_source(
-            &PlaylistTrackSource::Url(uri),
-            &MediaTypes::Radio(RadioTrackData::new(uri2)),
-            0,
-        )
-        .unwrap();
+        Playlist::check_same_source(&PlaylistTrackSource::Url(uri), &TrackId::Radio(uri2), 0)
+            .unwrap();
 
         let uri = "http://some.podcast.com/".to_string();
         let uri2 = uri.clone();
         Playlist::check_same_source(
             &PlaylistTrackSource::PodcastUrl(uri),
-            &MediaTypes::Podcast(PodcastTrackData::new(uri2)),
+            &TrackId::Podcast(uri2),
             0,
         )
         .unwrap();
@@ -1216,11 +1149,7 @@ mod tests {
     fn should_err_on_type_mismatch() {
         let path = "/somewhere/file.mp3".to_string();
         let path2 = path.clone();
-        Playlist::check_same_source(
-            &PlaylistTrackSource::Path(path),
-            &MediaTypes::Radio(RadioTrackData::new(path2)),
-            0,
-        )
-        .unwrap_err();
+        Playlist::check_same_source(&PlaylistTrackSource::Path(path), &TrackId::Radio(path2), 0)
+            .unwrap_err();
     }
 }

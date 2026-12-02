@@ -7,10 +7,10 @@ use termusiclib::track::{Track, TrackId};
 
 use super::server_trackloader::{ServerTrackLoadMsg, TrackLoadActorSender};
 
-/// The minimal amount of pinned tracks remaining before the current track in the playlist before fetching more data.
-pub const PINNED_TRACKS_MIN: NonZeroUsize = NonZeroUsize::new(5).expect("Const number");
-/// The amount of tracks to load for pinned once below [`PINNED_TRACKS_MIN`].
-pub const PINNED_TRACKS_LOAD: NonZeroUsize = NonZeroUsize::new(10).expect("Const number");
+// /// The minimal amount of pinned tracks remaining before the current track in the playlist before fetching more data.
+// pub const PINNED_TRACKS_MIN: NonZeroUsize = NonZeroUsize::new(5).expect("Const number");
+// /// The amount of tracks to load for pinned once below [`PINNED_TRACKS_MIN`].
+// pub const PINNED_TRACKS_LOAD: NonZeroUsize = NonZeroUsize::new(10).expect("Const number");
 
 pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 
@@ -18,6 +18,7 @@ pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 ///
 /// It has `pinned` tracks, which are likely to be required very soon (like next track) and less important tracks.
 #[derive(Debug, Clone)]
+#[must_use]
 pub struct TrackCache {
     pinned: LruCache<TrackId, Arc<Track>>,
 
@@ -41,6 +42,7 @@ impl TrackCache {
     }
 
     /// Create a new Cache which can be shared.
+    #[must_use]
     pub fn new_shared(tx: TrackLoadActorSender) -> SharedTrackCache {
         Arc::new(RwLock::new(Self::new(tx)))
     }
@@ -98,6 +100,10 @@ impl TrackCache {
     }
 
     /// Insert new values to be cached.
+    ///
+    /// # Errors
+    ///
+    /// If `Track` and `TrackId` impls mismatch.
     pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
         let track = track.into();
         let id = match TrackId::from_track(&track) {
@@ -113,6 +119,10 @@ impl TrackCache {
     }
 
     /// Insert new values to be pinned.
+    ///
+    /// # Errors
+    ///
+    /// If `Track` and `TrackId` impls mismatch.
     pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
         let track = track.into();
         let id = match TrackId::from_track(&track) {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ahash::AHashMap;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use episode_db::{EpisodeDB, EpisodeDBInsertable};
 use file_db::{FileDB, FileDBInsertable};
@@ -13,7 +13,7 @@ use rusqlite::{Connection, params};
 
 use super::{Episode, EpisodeNoId, Podcast, PodcastNoId, RE_ARTICLES};
 use crate::sqlite::configure_connection;
-use crate::track::Track;
+use crate::track::TrackId;
 use podcast_db::{PodcastDB, PodcastDBInsertable};
 
 mod episode_db;
@@ -411,14 +411,14 @@ impl Database {
         Ok(())
     }
 
-    pub fn get_last_position(&mut self, track: &Track) -> Result<Duration> {
-        let podcast_data = track
-            .as_podcast()
-            .ok_or(anyhow!("Track is not a Podcast track!"))?;
+    pub fn get_last_position(&mut self, track: &TrackId) -> Result<Duration> {
+        let TrackId::Podcast(ep_url) = track else {
+            bail!("Track is not a Podcast track!")
+        };
         let query = "SELECT last_position FROM episodes WHERE url = ?1";
 
         let conn = self.conn.lock();
-        let last_position = conn.query_row(query, params![podcast_data.url()], |row| {
+        let last_position = conn.query_row(query, params![ep_url], |row| {
             let last_position_i64: i64 = row.get(0)?;
             // simply cast as we when we store, we also cast to "i64"
             Ok(Duration::from_secs(last_position_i64.cast_unsigned()))
@@ -431,15 +431,15 @@ impl Database {
     ///
     /// - if the connection is unavailable
     /// - if the query fails
-    pub fn set_last_position(&self, track: &Track, last_position: Duration) -> Result<()> {
-        let podcast_data = track
-            .as_podcast()
-            .ok_or(anyhow!("Track is not a Podcast track!"))?;
+    pub fn set_last_position(&self, track: &TrackId, last_position: Duration) -> Result<()> {
+        let TrackId::Podcast(ep_url) = track else {
+            bail!("Track is not a Podcast track!")
+        };
         let query = "UPDATE episodes SET last_position = ?1 WHERE url = ?2";
         let conn = self.conn.lock();
         conn.execute(
             query,
-            params![last_position.as_secs().cast_signed(), podcast_data.url()],
+            params![last_position.as_secs().cast_signed(), ep_url],
         )
         .context("update last position failed.")?;
         // error!("set last position as {}", last_position.as_secs());

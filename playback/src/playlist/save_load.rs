@@ -3,9 +3,9 @@ use std::path::Path;
 use std::{fs::File, io::BufReader};
 
 use anyhow::Result;
+use termusiclib::player::playlist_helpers::PlaylistTrackSource;
 use termusiclib::podcast::db::Database as DBPod;
-use termusiclib::track::MediaTypes;
-use termusiclib::track::Track;
+use termusiclib::track::TrackId;
 
 use crate::Playlist;
 
@@ -18,7 +18,7 @@ use crate::Playlist;
 /// # Errors
 /// - When the playlist path is not write-able
 /// - When podcasts cannot be loaded
-pub fn load(from_path: &Path, db_pod: &DBPod) -> Result<(usize, Vec<Track>)> {
+pub fn load(from_path: &Path, db_pod: &DBPod) -> Result<(usize, Vec<TrackId>)> {
     let Ok(file) = File::open(from_path) else {
         // new file, nothing to parse from it
         File::create(from_path)?;
@@ -55,16 +55,16 @@ pub fn load(from_path: &Path, db_pod: &DBPod) -> Result<(usize, Vec<Track>)> {
         if line.starts_with("http") {
             // TODO: podcast Episode's url are not indexed, causing full table scans per lookup. Add indexes
             if let Ok(ep) = db_pod.get_episode_by_url(&line) {
-                let track = Track::from_podcast_episode(&ep);
-                playlist_items.push(track);
+                let trackid = TrackId::from_track_source(PlaylistTrackSource::PodcastUrl(ep.url))?;
+                playlist_items.push(trackid);
                 continue;
             }
 
-            let track = Track::new_radio(&line);
-            playlist_items.push(track);
+            let trackid = TrackId::from_track_source(PlaylistTrackSource::Url(line.clone()))?;
+            playlist_items.push(trackid);
             continue;
         }
-        if let Ok(track) = Track::read_track_from_path(&line) {
+        if let Ok(track) = TrackId::from_track_source(PlaylistTrackSource::Path(line.clone())) {
             playlist_items.push(track);
         }
     }
@@ -95,10 +95,10 @@ pub fn save(playlist: &Playlist, to_path: &Path) -> Result<()> {
     writer.write_all(playlist.current_track_index.to_string().as_bytes())?;
     writer.write_all(b"\n")?;
     for track in &playlist.tracks {
-        let id = match track.inner() {
-            MediaTypes::Track(track_data) => track_data.path().to_string_lossy(),
-            MediaTypes::Radio(radio_track_data) => radio_track_data.url().into(),
-            MediaTypes::Podcast(podcast_track_data) => podcast_track_data.url().into(),
+        let id = match track {
+            TrackId::Track(track_data) => track_data.to_string_lossy(),
+            TrackId::Radio(radio_track_data) => radio_track_data.into(),
+            TrackId::Podcast(podcast_track_data) => podcast_track_data.into(),
         };
         writeln!(writer, "{id}")?;
     }
@@ -110,7 +110,7 @@ pub fn save(playlist: &Playlist, to_path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use assert_fs::{
         TempDir,
@@ -123,12 +123,8 @@ mod tests {
     use termusiclib::{
         config::{ServerOverlay, new_shared_server_settings},
         player::playlist_helpers::{PlaylistPlaySpecific, PlaylistTrackSource},
-        podcast::{
-            PodcastNoId,
-            db::Database as DBPod,
-            episode::{Episode, EpisodeNoId},
-        },
-        track::{Track, TrackMetadata},
+        podcast::{PodcastNoId, db::Database as DBPod, episode::EpisodeNoId},
+        track::TrackId,
     };
     use tokio::sync::broadcast;
 
@@ -203,19 +199,9 @@ mod tests {
         let playlist_file = tmp.child("playlist.log");
         let mut playlist = new_playlist();
 
-        playlist.add_track_test(Track::from_track_metadata(
-            "/some/file/somewhere.mp3",
-            TrackMetadata::default(),
-        ));
-        playlist.add_track_test(Track::new_radio("https://some.radio/"));
-        playlist.add_track_test(Track::from_podcast_episode(&Episode {
-            id: 1,
-            pod_id: 1,
-            title: "test".to_string(),
-            url: "https://some.podcast/ep1".to_string(),
-            ..Default::default()
-        }));
-
+        playlist.add_track_test(TrackId::Track(PathBuf::from("/some/file/somewhere.mp3")));
+        playlist.add_track_test(TrackId::Radio("https://some.radio/".to_string()));
+        playlist.add_track_test(TrackId::Podcast("https://some.podcast/ep1".to_string()));
         playlist_file.assert(predicates::path::exists().not());
 
         save(&playlist, playlist_file.path()).unwrap();
@@ -235,18 +221,9 @@ mod tests {
         let playlist_file = tmp.child("playlist.log");
         let mut playlist = new_playlist();
 
-        playlist.add_track_test(Track::from_track_metadata(
-            "/some/file/somewhere.mp3",
-            TrackMetadata::default(),
-        ));
-        playlist.add_track_test(Track::new_radio("https://some.radio/"));
-        playlist.add_track_test(Track::from_podcast_episode(&Episode {
-            id: 1,
-            pod_id: 1,
-            title: "test".to_string(),
-            url: "https://some.podcast/ep1".to_string(),
-            ..Default::default()
-        }));
+        playlist.add_track_test(TrackId::Track(PathBuf::from("/some/file/somewhere.mp3")));
+        playlist.add_track_test(TrackId::Radio("https://some.radio/".to_string()));
+        playlist.add_track_test(TrackId::Podcast("https://some.podcast/ep1".to_string()));
         playlist
             .set_play_specific(&PlaylistPlaySpecific {
                 track_index: 2,
@@ -320,14 +297,14 @@ mod tests {
             (
                 0,
                 vec![
-                    Track::new_radio("https://some.radio/"),
-                    Track::from_podcast_episode(&Episode {
-                        id: 0,
-                        pod_id: 0,
-                        title: "test".to_string(),
-                        url: "https://some.podcast/ep1".to_string(),
-                        ..Default::default()
-                    })
+                    TrackId::from_track_source(PlaylistTrackSource::Url(
+                        "https://some.radio/".to_string()
+                    ))
+                    .unwrap(),
+                    TrackId::from_track_source(PlaylistTrackSource::PodcastUrl(
+                        "https://some.podcast/ep1".to_string()
+                    ))
+                    .unwrap(),
                 ]
             )
         );
@@ -365,14 +342,14 @@ mod tests {
             (
                 1,
                 vec![
-                    Track::new_radio("https://some.radio/"),
-                    Track::from_podcast_episode(&Episode {
-                        id: 0,
-                        pod_id: 0,
-                        title: "test".to_string(),
-                        url: "https://some.podcast/ep1".to_string(),
-                        ..Default::default()
-                    })
+                    TrackId::from_track_source(PlaylistTrackSource::Url(
+                        "https://some.radio/".to_string()
+                    ))
+                    .unwrap(),
+                    TrackId::from_track_source(PlaylistTrackSource::PodcastUrl(
+                        "https://some.podcast/ep1".to_string()
+                    ))
+                    .unwrap(),
                 ]
             )
         );

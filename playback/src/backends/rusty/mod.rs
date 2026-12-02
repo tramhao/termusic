@@ -1,6 +1,5 @@
 use std::fmt::Display;
 use std::fs::File;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -27,7 +26,7 @@ use symphonia::core::io::{
     MediaSource, MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource,
 };
 use termusiclib::config::SharedServerSettings;
-use termusiclib::track::{MediaTypes, Track};
+use termusiclib::track::TrackId;
 use tokio::runtime::Handle;
 use tokio::select;
 use tokio::sync::oneshot;
@@ -52,7 +51,7 @@ pub type ArcTotalDuration = Arc<Mutex<TotalDuration>>;
 #[derive(Debug)]
 enum PlayerInternalCmd {
     /// Enqueue a new track to be played, and if `enqueue: false` directly skip to it.
-    Play(Box<Track>, QueueNextOptions, PlayerCmdCallbackSender),
+    Play(Box<TrackId>, QueueNextOptions, PlayerCmdCallbackSender),
     Progress(Duration),
     Resume,
     SeekAbsolute(Duration),
@@ -138,7 +137,7 @@ impl RustyBackend {
 }
 
 impl PlayerTrait for RustyBackend {
-    fn add_and_play(&mut self, track: &Track) {
+    fn add_and_play(&mut self, track: &TrackId) {
         // this has to be a extra scope as rust does not see "drop(config_read)" as a drop and complains with:
         // "await occurs here (rx.await), with `config_read` maybe used later"
         let query_options = {
@@ -251,7 +250,7 @@ impl PlayerTrait for RustyBackend {
         self.command(PlayerInternalCmd::Skip);
     }
 
-    fn enqueue_next(&mut self, track: &Track) {
+    fn enqueue_next(&mut self, track: &TrackId) {
         let config_read = self.config.read_recursive();
         let soundtouch = config_read.settings.backends.rusty.soundtouch;
         let file_buf_size = usize::try_from(
@@ -791,7 +790,7 @@ struct QueueNextOptions {
 /// Queue the given track into the [`Sink`], while also setting all of the other variables
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn queue_next(
-    track: &Track,
+    track: &TrackId,
     sink: &Sink,
     options: QueueNextOptions,
 
@@ -809,10 +808,10 @@ async fn queue_next(
         // not waiting here as the sink automatically does that on ".append"
     }
 
-    match track.inner() {
-        MediaTypes::Track(track_data) => {
+    match track {
+        TrackId::Track(track_data) => {
             *is_radio = false;
-            let file_path = track_data.path();
+            let file_path = track_data;
             let file = File::open(file_path).context("Failed to open music file")?;
 
             if options.enqueue {
@@ -847,9 +846,9 @@ async fn queue_next(
 
             Ok(())
         }
-        MediaTypes::Radio(radio_track_data) => {
+        TrackId::Radio(radio_track_data) => {
             *is_radio = true;
-            let url = radio_track_data.url();
+            let url = radio_track_data;
             let settings = StreamSettings::default();
 
             let mut headers = HeaderMap::new();
@@ -944,44 +943,47 @@ async fn queue_next(
 
             Ok(())
         }
-        MediaTypes::Podcast(podcast_track_data) => {
+        TrackId::Podcast(podcast_track_data) => {
             *is_radio = false;
-            if let Some(file_path) = podcast_track_data.localfile() {
-                let file = File::open(Path::new(&file_path))
-                    .context("Failed to open local podcast file")?;
-                if options.enqueue {
-                    append_to_sink_queue(
-                        Box::new(BufferedSource::new(file, options.file_buf_size)),
-                        file_path.display(),
-                        sink,
-                        &CommonAppendOptions {
-                            gapless_decode: options.gapless_decode,
-                            soundtouch: options.soundtouch,
-                            ringbuf_size: options.ringbuf_size,
-                            async_decode: true,
-                        },
-                        next_duration_opt,
-                        common_media_title_cb(media_title.clone(), pcmd_tx),
-                    )?;
-                } else {
-                    append_to_sink(
-                        Box::new(BufferedSource::new(file, options.file_buf_size)),
-                        file_path.display(),
-                        sink,
-                        &CommonAppendOptions {
-                            gapless_decode: options.gapless_decode,
-                            soundtouch: options.soundtouch,
-                            ringbuf_size: options.ringbuf_size,
-                            async_decode: true,
-                        },
-                        total_duration,
-                        common_media_title_cb(media_title.clone(), pcmd_tx),
-                    )?;
-                }
-                return Ok(());
-            }
+            // The following has been disabled so that all backends match behavior.
+            // Also because TrackId does not provide a direct local file path for podcasts.
+            // TODO: implement this on all backends properly
+            // if let Some(file_path) = podcast_track_data.localfile() {
+            //     let file = File::open(Path::new(&file_path))
+            //         .context("Failed to open local podcast file")?;
+            //     if options.enqueue {
+            //         append_to_sink_queue(
+            //             Box::new(BufferedSource::new(file, options.file_buf_size)),
+            //             file_path.display(),
+            //             sink,
+            //             &CommonAppendOptions {
+            //                 gapless_decode: options.gapless_decode,
+            //                 soundtouch: options.soundtouch,
+            //                 ringbuf_size: options.ringbuf_size,
+            //                 async_decode: true,
+            //             },
+            //             next_duration_opt,
+            //             common_media_title_cb(media_title.clone(), pcmd_tx),
+            //         )?;
+            //     } else {
+            //         append_to_sink(
+            //             Box::new(BufferedSource::new(file, options.file_buf_size)),
+            //             file_path.display(),
+            //             sink,
+            //             &CommonAppendOptions {
+            //                 gapless_decode: options.gapless_decode,
+            //                 soundtouch: options.soundtouch,
+            //                 ringbuf_size: options.ringbuf_size,
+            //                 async_decode: true,
+            //             },
+            //             total_duration,
+            //             common_media_title_cb(media_title.clone(), pcmd_tx),
+            //         )?;
+            //     }
+            //     return Ok(());
+            // }
 
-            let url = podcast_track_data.url();
+            let url = podcast_track_data;
             let settings = StreamSettings::default();
 
             let client = Client::builder()

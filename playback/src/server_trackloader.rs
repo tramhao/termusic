@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::{collections::HashSet, sync::Arc};
 
 use crate::player_cmd::{PlayerCmd, PlayerCmdSender};
@@ -15,9 +16,10 @@ use tokio_util::sync::CancellationToken;
 use super::track_cache::SharedTrackCache;
 
 pub type TrackLoadActorSender = UnboundedSender<ServerTrackLoadMsg>;
+type UncachedCallbackReceiver = oneshot::Receiver<Result<HashMap<TrackId, Arc<Track>>>>;
 
 #[derive(Debug)]
-pub struct UncachedCallbackSender(oneshot::Sender<Result<Vec<Arc<Track>>>>);
+pub struct UncachedCallbackSender(oneshot::Sender<Result<HashMap<TrackId, Arc<Track>>>>);
 
 impl PartialEq for UncachedCallbackSender {
     fn eq(&self, other: &Self) -> bool {
@@ -28,8 +30,14 @@ impl PartialEq for UncachedCallbackSender {
 }
 
 impl UncachedCallbackSender {
+    /// Create a new [`UncachedCallbackSender`] and its corresponding receiver.
+    pub fn new() -> (Self, UncachedCallbackReceiver) {
+        let (tx, rx) = oneshot::channel();
+        (Self(tx), rx)
+    }
+
     /// Send the result through the inner oneshot sender, not caring if the channel closed.
-    pub fn send(self, res: Result<Vec<Arc<Track>>>) {
+    pub fn send(self, res: Result<HashMap<TrackId, Arc<Track>>>) {
         let _ = self.0.send(res);
     }
 }
@@ -203,10 +211,13 @@ impl TrackLoadActor {
     }
 
     /// Handle the [`LoadUncached`](ServerTrackLoadMsg::LoadUncached) message.
-    async fn load_uncached_tracks(&self, ids: HashSet<TrackId>) -> Result<Vec<Arc<Track>>> {
+    async fn load_uncached_tracks(
+        &self,
+        ids: HashSet<TrackId>,
+    ) -> Result<HashMap<TrackId, Arc<Track>>> {
         let mut set = JoinSet::new();
 
-        let mut tracks = Vec::with_capacity(ids.len());
+        let mut tracks = HashMap::with_capacity(ids.len());
 
         // a simple "drop(cache)" does not satisfy clippy here, so a block is used
         {
@@ -215,7 +226,7 @@ impl TrackLoadActor {
             for id in ids {
                 // if it already exist, no need to fetch again
                 if let Some(track) = cache.try_get_cached(&id) {
-                    tracks.push(track);
+                    tracks.insert(id, track);
                     continue;
                 }
 
@@ -228,7 +239,10 @@ impl TrackLoadActor {
         for res in res {
             let track = res?;
 
-            tracks.push(Arc::new(track));
+            tracks.insert(
+                TrackId::from_track(&track).expect("Convertion to succeed"),
+                Arc::new(track),
+            );
         }
 
         Ok(tracks)
