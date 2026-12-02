@@ -12,12 +12,12 @@ use tokio::sync::mpsc::error::SendError;
 
 use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
 use crate::ui::track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN};
-use crate::ui::track_id::TUITrackId;
+use termusiclib::track::TrackId;
 
 /// A Playlist with all the tracks and options
 #[derive(Debug, Clone)]
 pub struct TUIPlaylist {
-    tracks: Vec<TUITrackId>,
+    tracks: Vec<TrackId>,
     /// Index into `tracks`, if set
     current_track_idx: Option<usize>,
     last_cache_idx: Option<usize>,
@@ -48,7 +48,7 @@ impl TUIPlaylist {
     }
 
     #[must_use]
-    pub fn tracks(&self) -> &[TUITrackId] {
+    pub fn tracks(&self) -> &[TrackId] {
         &self.tracks
     }
 
@@ -153,7 +153,7 @@ impl TUIPlaylist {
         if at_index >= self.len() {
             // insert tracks at the end
             for track_location in tracks.tracks {
-                let id = TUITrackId::from_track_source(track_location)?;
+                let id = TrackId::from_track_source(track_location)?;
 
                 self.tracks.push(id);
             }
@@ -162,7 +162,7 @@ impl TUIPlaylist {
         }
         // insert tracks at position
         for (at_index, track_location) in (at_index..).zip(tracks.tracks) {
-            let id = TUITrackId::from_track_source(track_location)?;
+            let id = TrackId::from_track_source(track_location)?;
 
             self.tracks.insert(at_index, id);
         }
@@ -193,14 +193,14 @@ impl TUIPlaylist {
     }
 
     /// Get the current track in the playlist, if there is one.
-    pub fn current_track(&self) -> Option<&TUITrackId> {
+    pub fn current_track(&self) -> Option<&TrackId> {
         let idx = self.current_track_idx?;
 
         self.tracks.get(idx)
     }
 
     /// Completely overwrite the tracks in this playlist.
-    pub fn set_tracks(&mut self, tracks: Vec<TUITrackId>) {
+    pub fn set_tracks(&mut self, tracks: Vec<TrackId>) {
         self.tracks = tracks;
         // remove the current index, as it is unknown if the data is the same
         self.current_track_idx.take();
@@ -232,7 +232,7 @@ impl TUIPlaylist {
         let mut m3u = String::from("#EXTM3U\n");
         for id in &self.tracks {
             let file = match id {
-                TUITrackId::Track(track_data) => {
+                TrackId::Track(track_data) => {
                     let path_relative = diff_paths(track_data, parent_folder);
 
                     path_relative.map_or_else(
@@ -240,8 +240,8 @@ impl TUIPlaylist {
                         |v| v.to_string_lossy().to_string().into(),
                     )
                 }
-                TUITrackId::Radio(radio_track_data) => radio_track_data.into(),
-                TUITrackId::Podcast(podcast_track_data) => podcast_track_data.into(),
+                TrackId::Radio(radio_track_data) => radio_track_data.into(),
+                TrackId::Podcast(podcast_track_data) => podcast_track_data.into(),
             };
 
             let _ = writeln!(m3u, "{file}");
@@ -256,12 +256,12 @@ impl TUIPlaylist {
     /// if they dont match
     pub fn check_same_source(
         info: &PlaylistTrackSource,
-        track_inner: &TUITrackId,
+        track_inner: &TrackId,
         at_index: usize,
     ) -> Result<()> {
         // Error style: "Error; expected INFO_TYPE; found PLAYLIST_TYPE"
         match (info, track_inner) {
-            (PlaylistTrackSource::Path(file_url), TUITrackId::Track(id)) => {
+            (PlaylistTrackSource::Path(file_url), TrackId::Track(id)) => {
                 if Path::new(&file_url) != id {
                     bail!(
                         "Path mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{}\"",
@@ -269,8 +269,8 @@ impl TUIPlaylist {
                     );
                 }
             }
-            (PlaylistTrackSource::Url(file_url), TUITrackId::Radio(id))
-            | (PlaylistTrackSource::PodcastUrl(file_url), TUITrackId::Podcast(id)) => {
+            (PlaylistTrackSource::Url(file_url), TrackId::Radio(id))
+            | (PlaylistTrackSource::PodcastUrl(file_url), TrackId::Podcast(id)) => {
                 if file_url != id {
                     bail!(
                         "URI mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{id}\"",

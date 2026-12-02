@@ -27,8 +27,8 @@ use crate::ui::components::popups::general_search::empty_search_table;
 use crate::ui::ids::Id;
 use crate::ui::model::UserEvent;
 use crate::ui::msg::{GSMsg, Msg, PCMsg};
-use crate::ui::track_id::TUITrackId;
 use crate::ui::utils::STYLE_REMOVE_REVERSE;
+use termusiclib::track::TrackId;
 
 #[derive(Component)]
 pub struct FeedsList {
@@ -1023,7 +1023,7 @@ impl Model {
             return Ok(());
         }
         if let Some(track) = self.playback.current_track()
-            && let TUITrackId::Podcast(url) = track.as_track_id()?
+            && let TrackId::Podcast(url) = track.as_track_id()?
         {
             'outer: for pod in &mut self.podcast.podcasts {
                 for ep in &mut pod.episodes {

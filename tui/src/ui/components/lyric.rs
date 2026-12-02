@@ -21,8 +21,8 @@ use super::TETrack;
 use crate::ui::ids::Id;
 use crate::ui::model::{ExtraLyricData, TrackType, UserEvent};
 use crate::ui::msg::{LyricMsg, Msg};
-use crate::ui::track_id::TUITrackId;
 use crate::ui::{Model, model::TermusicLayout};
+use termusiclib::track::TrackId;
 
 /// Regex for finding <br/> tags -- also captures any surrounding
 /// line breaks
@@ -175,7 +175,7 @@ impl Model {
         let mut pod_title = String::new();
         let mut ep_for_lyric = None;
         if let Some(track) = self.playback.current_track()
-            && let TUITrackId::Podcast(url) = track.as_track_id().expect("Properly formatted id")
+            && let TrackId::Podcast(url) = track.as_track_id().expect("Properly formatted id")
         {
             'outer: for pod in &self.podcast.podcasts {
                 for ep in &pod.episodes {

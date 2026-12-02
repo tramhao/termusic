@@ -36,11 +36,11 @@ use crate::ui::model::tmp_trackloader::TrackLoadActor;
 use crate::ui::model::youtube_options::YoutubeOptions;
 use crate::ui::msg::{ConfigEditorLayout, Msg, SearchCriteria};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
-use crate::ui::track_id::TUITrackId;
 #[cfg(all(feature = "cover-ueberzug", not(target_os = "windows")))]
 use crate::ui::ueberzug::UeInstance;
 pub use download_tracker::DownloadTracker;
 pub use playlist::TUIPlaylist;
+use termusiclib::track::TrackId;
 pub use tmp_trackloader::{TMPTrackLoadMsg, TrackLoadActorSender};
 pub use user_events::UserEvent;
 
@@ -114,7 +114,7 @@ pub struct ConfigEditorData {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TrackType {
-    Loading(TUITrackId),
+    Loading(TrackId),
     Present(Arc<Track>),
 }
 
@@ -127,11 +127,11 @@ impl TrackType {
         }
     }
 
-    /// Get the current value as a [`TUITrackId`], regardless if loading or present.
-    pub fn as_track_id(&self) -> Result<TUITrackId> {
+    /// Get the current value as a [`TrackId`], regardless if loading or present.
+    pub fn as_track_id(&self) -> Result<TrackId> {
         match self {
             TrackType::Loading(tuitrack_id) => Ok(tuitrack_id.clone()),
-            TrackType::Present(track) => TUITrackId::from_track(track),
+            TrackType::Present(track) => TrackId::from_track(track),
         }
     }
 
@@ -232,7 +232,7 @@ impl Playback {
     /// Returns `true` if the value was successfully applied.
     pub fn handle_loaded_current_track(&mut self, track: Arc<Track>) -> bool {
         if let Some(TrackType::Loading(id)) = &self.current_track
-            && *id == TUITrackId::from_track(&track).expect("Expected id to be valid!")
+            && *id == TrackId::from_track(&track).expect("Expected id to be valid!")
         {
             self.current_track = Some(TrackType::Present(track));
             true
@@ -276,7 +276,7 @@ impl Playback {
                 bail!("Track does not have a id, which is required to load!");
             };
 
-            let id = TUITrackId::from_track_source(PlaylistTrackSource::try_from(id)?)?;
+            let id = TrackId::from_track_source(PlaylistTrackSource::try_from(id)?)?;
 
             playlist_items.push(id);
         }

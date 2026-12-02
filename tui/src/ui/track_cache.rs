@@ -3,12 +3,9 @@ use std::{num::NonZeroUsize, sync::Arc};
 use anyhow::{Result, bail};
 use lru::LruCache;
 use parking_lot::RwLock;
-use termusiclib::track::Track;
+use termusiclib::track::{Track, TrackId};
 
-use crate::ui::{
-    model::{TMPTrackLoadMsg, TrackLoadActorSender},
-    track_id::TUITrackId,
-};
+use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
 
 /// The minimal amount of pinned tracks remaining before the current track in the playlist before fetching more data.
 pub const PINNED_TRACKS_MIN: NonZeroUsize = NonZeroUsize::new(5).expect("Const number");
@@ -17,14 +14,14 @@ pub const PINNED_TRACKS_LOAD: NonZeroUsize = NonZeroUsize::new(10).expect("Const
 
 pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 
-/// Cache for [`Track`]s, with the key being [`TUITrackId`].
+/// Cache for [`Track`]s, with the key being [`TrackId`].
 ///
 /// It has `pinned` tracks, which are likely to be required very soon (like next track) and less important tracks.
 #[derive(Debug, Clone)]
 pub struct TrackCache {
-    pinned: LruCache<TUITrackId, Arc<Track>>,
+    pinned: LruCache<TrackId, Arc<Track>>,
 
-    lru: LruCache<TUITrackId, Arc<Track>>,
+    lru: LruCache<TrackId, Arc<Track>>,
 
     tx: TrackLoadActorSender,
 }
@@ -35,7 +32,7 @@ impl TrackCache {
     /// The size of the pinend track cache.
     const PINNED_TRACKS_SIZE: NonZeroUsize = NonZeroUsize::new(20).expect("Const number");
 
-    /// Create a new Cache for tracks, based on [`TUITrackId`] being the key, and [`Track`] being the value.
+    /// Create a new Cache for tracks, based on [`TrackId`] being the key, and [`Track`] being the value.
     pub fn new(tx: TrackLoadActorSender) -> Self {
         let pinned = LruCache::new(Self::PINNED_TRACKS_SIZE);
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
@@ -60,10 +57,10 @@ impl TrackCache {
         self.lru.cap()
     }
 
-    /// Try to get a cached track for the given [`TUITrackId`].
+    /// Try to get a cached track for the given [`TrackId`].
     /// If none exists, [`None`] is returned, and the actor will fetch it in the background.
     /// Once fetched, a [`Msg::ForceRedraw`](crate::ui::msg::Msg::ForceRedraw) will be send.
-    pub fn try_get_track(&mut self, id: &TUITrackId) -> Option<Arc<Track>> {
+    pub fn try_get_track(&mut self, id: &TrackId) -> Option<Arc<Track>> {
         if let Some(val) = self.try_get_cached(id) {
             return Some(val);
         }
@@ -73,10 +70,10 @@ impl TrackCache {
         None
     }
 
-    /// Try to get a cached track for the given [`TUITrackId`].
+    /// Try to get a cached track for the given [`TrackId`].
     /// If none exists, [`None`] is returned, and the actor will fetch it in the background.
     /// Once fetched, a [`Msg::Playlist`](crate::ui::msg::Msg::Playlist) with [`PLMsg::TrackNotify`](crate::ui::msg::PLMsg::TrackNotify) will be send.
-    pub fn try_get_track_notify(&mut self, id: &TUITrackId) -> Option<Arc<Track>> {
+    pub fn try_get_track_notify(&mut self, id: &TrackId) -> Option<Arc<Track>> {
         if let Some(val) = self.try_get_cached(id) {
             return Some(val);
         }
@@ -86,10 +83,10 @@ impl TrackCache {
         None
     }
 
-    /// Try to get a cached track for the given [`TUITrackId`].
+    /// Try to get a cached track for the given [`TrackId`].
     ///
     /// Unlike [`try_get_track`](Self::try_get_track), this function does **not** request a load.
-    pub fn try_get_cached(&mut self, id: &TUITrackId) -> Option<Arc<Track>> {
+    pub fn try_get_cached(&mut self, id: &TrackId) -> Option<Arc<Track>> {
         if let Some(pinned) = self.pinned.get(id) {
             // Update last used time
             let _ = self.lru.promote(id);
@@ -108,7 +105,7 @@ impl TrackCache {
     ///
     /// For example after a tag editor edit, or the file has been deleted.
     #[allow(dead_code)] // "expect" does not work here due to usage in tests
-    pub fn unset(&mut self, id: &TUITrackId) {
+    pub fn unset(&mut self, id: &TrackId) {
         let _ = self.lru.pop(id);
         let _ = self.pinned.pop(id);
     }
@@ -116,7 +113,7 @@ impl TrackCache {
     /// Insert new values to be cached.
     pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
         let track = track.into();
-        let id = match TUITrackId::from_track(&track) {
+        let id = match TrackId::from_track(&track) {
             Ok(v) => v,
             Err(err) => {
                 // TODO: "Track" should also have the same invariants so that we can remove this
@@ -131,7 +128,7 @@ impl TrackCache {
     /// Insert new values to be pinned.
     pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
         let track = track.into();
-        let id = match TUITrackId::from_track(&track) {
+        let id = match TrackId::from_track(&track) {
             Ok(v) => v,
             Err(err) => {
                 error!("Failed to convert to proper track for {track:#?}: {err:#?}");
@@ -152,7 +149,7 @@ mod test {
 
     use crate::ui::model::TMPTrackLoadMsg;
 
-    use super::{TUITrackId, Track, TrackCache};
+    use super::{Track, TrackCache, TrackId};
 
     fn new_cache() -> (UnboundedReceiver<TMPTrackLoadMsg>, TrackCache) {
         let (tx, rx) = unbounded_channel();
@@ -165,14 +162,14 @@ mod test {
         let (mut rx, mut cache) = new_cache();
 
         assert_eq!(
-            cache.try_get_track(&TUITrackId::Track(PathBuf::from("/test"))),
+            cache.try_get_track(&TrackId::Track(PathBuf::from("/test"))),
             None
         );
         assert_eq!(rx.len(), 1);
         assert_eq!(
             rx.blocking_recv(),
             Some(TMPTrackLoadMsg::Track(
-                TUITrackId::Track(PathBuf::from("/test")),
+                TrackId::Track(PathBuf::from("/test")),
                 false
             ))
         );
@@ -183,14 +180,14 @@ mod test {
         let (mut rx, mut cache) = new_cache();
 
         assert_eq!(
-            cache.try_get_track_notify(&TUITrackId::Track(PathBuf::from("/test"))),
+            cache.try_get_track_notify(&TrackId::Track(PathBuf::from("/test"))),
             None
         );
         assert_eq!(rx.len(), 1);
         assert_eq!(
             rx.blocking_recv(),
             Some(TMPTrackLoadMsg::Track(
-                TUITrackId::Track(PathBuf::from("/test")),
+                TrackId::Track(PathBuf::from("/test")),
                 true
             ))
         );
@@ -208,7 +205,7 @@ mod test {
         );
 
         assert_eq!(
-            cache.try_get_track(&TUITrackId::Radio(url1.to_string())),
+            cache.try_get_track(&TrackId::Radio(url1.to_string())),
             Some(Arc::new(Track::new_radio(url1)))
         );
         assert_eq!(rx.len(), 0);
@@ -221,7 +218,7 @@ mod test {
         );
 
         assert_eq!(
-            cache.try_get_track(&TUITrackId::Radio(url2.to_string())),
+            cache.try_get_track(&TrackId::Radio(url2.to_string())),
             Some(Arc::new(Track::new_radio(url2)))
         );
         assert_eq!(rx.len(), 0);
@@ -244,18 +241,15 @@ mod test {
         );
 
         assert_eq!(
-            cache.try_get_track(&TUITrackId::Radio(url1.to_string())),
+            cache.try_get_track(&TrackId::Radio(url1.to_string())),
             Some(Arc::new(Track::new_radio(url1)))
         );
         assert_eq!(rx.len(), 0);
 
         // verify
-        cache.unset(&TUITrackId::Radio(url1.to_string()));
+        cache.unset(&TrackId::Radio(url1.to_string()));
 
-        assert_eq!(
-            cache.try_get_track(&TUITrackId::Radio(url1.to_string())),
-            None
-        );
+        assert_eq!(cache.try_get_track(&TrackId::Radio(url1.to_string())), None);
         assert_eq!(rx.len(), 1);
     }
 }

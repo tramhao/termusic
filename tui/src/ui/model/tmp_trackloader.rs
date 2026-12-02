@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use anyhow::{Context, Result};
 use termusiclib::podcast::db::Database as DBPod;
-use termusiclib::track::Track;
+use termusiclib::track::{Track, TrackId};
 use tokio::select;
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender},
@@ -15,7 +15,6 @@ use crate::ui::{
     model::TxToMain,
     msg::{GSMsg, Msg},
     track_cache::SharedTrackCache,
-    track_id::TUITrackId,
 };
 
 pub type TrackLoadActorSender = UnboundedSender<TMPTrackLoadMsg>;
@@ -25,12 +24,12 @@ pub enum TMPTrackLoadMsg {
     /// Load a specific track.
     /// If the `bool` is `true`, send a [`Msg::Playlist`] with [`PLMsg::TrackNotify`] will be send.
     /// If the `bool` is `false`, send a [`Msg::ForceRedraw`].
-    Track(TUITrackId, bool),
-    PinnedVec(HashSet<TUITrackId>),
+    Track(TrackId, bool),
+    PinnedVec(HashSet<TrackId>),
 
     /// Load data from cache, or request from source, but never cache the new data.
     /// Used for example for search.
-    LoadUncached(HashSet<TUITrackId>, CancellationToken),
+    LoadUncached(HashSet<TrackId>, CancellationToken),
 }
 
 /// Actor that handles all requests to the Server via GRPC.
@@ -112,7 +111,7 @@ impl TrackLoadActor {
     ///
     /// If `notify` is `true`, send a [`Msg::Playlist`] with [`PLMsg::TrackNotify`].
     /// If `notify` is `false`, send a [`Msg::ForceRedraw`].
-    async fn load_track(&self, id: TUITrackId, notify: bool) -> Result<()> {
+    async fn load_track(&self, id: TrackId, notify: bool) -> Result<()> {
         let track = Self::load_single_track(self.db_pod.clone(), id).await?;
 
         let mut cache = self.cache.write();
@@ -129,18 +128,18 @@ impl TrackLoadActor {
         Ok(())
     }
 
-    /// Load a single [`Track`] from a [`TUITrackId`].
-    async fn load_single_track(db_pod: DBPod, id: TUITrackId) -> Result<Track> {
+    /// Load a single [`Track`] from a [`TrackId`].
+    async fn load_single_track(db_pod: DBPod, id: TrackId) -> Result<Track> {
         let track = match id {
-            TUITrackId::Track(path_buf) => {
+            TrackId::Track(path_buf) => {
                 tokio::task::spawn_blocking(move || {
                     Track::read_track_from_path(&path_buf)
                         .with_context(|| path_buf.display().to_string())
                 })
                 .await??
             }
-            TUITrackId::Radio(url) => Track::new_radio(url),
-            TUITrackId::Podcast(url) => {
+            TrackId::Radio(url) => Track::new_radio(url),
+            TrackId::Podcast(url) => {
                 // TODO: refactor to have everything necessary send over grpc instead of having the TUI access to the database
                 let ep = db_pod.get_episode_by_url(&url)?;
                 Track::from_podcast_episode(&ep)
@@ -151,7 +150,7 @@ impl TrackLoadActor {
     }
 
     /// Handle the [`PinnedVec`](TMPTrackLoadMsg::PinnedVec) message.
-    async fn load_pinned_tracks(&self, ids: HashSet<TUITrackId>) -> Result<()> {
+    async fn load_pinned_tracks(&self, ids: HashSet<TrackId>) -> Result<()> {
         let mut set = JoinSet::new();
 
         // a simple "drop(cache)" does not satisfy clippy here, so a block is used
@@ -162,7 +161,7 @@ impl TrackLoadActor {
                 // if it already exist, no need to fetch again
                 if let Some(track) = cache.try_get_cached(&id) {
                     // We currently dont core about the Ok value, and for the error, we dont care if it did not work
-                    // A log is still put out. Ultimately, TUITrackID and Track should share the same invariants.
+                    // A log is still put out. Ultimately, TrackId and Track should share the same invariants.
                     let _ = cache.insert_new_pinned(track);
                     continue;
                 }
@@ -179,7 +178,7 @@ impl TrackLoadActor {
             let track = res?;
 
             // We currently dont core about the Ok value, and for the error, we dont care if it did not work
-            // A log is still put out. Ultimately, TUITrackID and Track should share the same invariants.
+            // A log is still put out. Ultimately, TrackId and Track should share the same invariants.
             let _ = cache.insert_new_pinned(track);
         }
 
@@ -189,7 +188,7 @@ impl TrackLoadActor {
     }
 
     /// Handle the [`LoadUncached`](TMPTrackLoadMsg::LoadUncached) message.
-    async fn load_uncached_tracks(&self, ids: HashSet<TUITrackId>) -> Result<()> {
+    async fn load_uncached_tracks(&self, ids: HashSet<TrackId>) -> Result<()> {
         let mut set = JoinSet::new();
 
         let mut tracks = Vec::with_capacity(ids.len());

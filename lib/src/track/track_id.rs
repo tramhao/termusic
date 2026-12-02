@@ -5,23 +5,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
-use reqwest::Url;
-use termusiclib::{
+use crate::{
     player::playlist_helpers::PlaylistTrackSource,
     track::{MediaTypesSimple, Track},
     utils::filetype_supported,
 };
+use anyhow::{Context, Result, bail};
+use reqwest::Url;
 
 /// The Track's Id, stored in the playlist, which then can be used to fetch the full information
 #[derive(Debug, Clone, PartialEq, Hash, Eq, PartialOrd, Ord)]
-pub enum TUITrackId {
+pub enum TrackId {
     Track(PathBuf),
     Radio(String),
     Podcast(String),
 }
 
-impl TUITrackId {
+impl TrackId {
     /// Get the main URL-identifier of the current track, if it is a type that has one.
     ///
     /// Only [`Track`](Self::Track) does not have a URL at the moment.
@@ -95,7 +95,7 @@ impl TUITrackId {
         }
     }
 
-    /// Try to get a [`TUITrackId`] from a [`Track`].
+    /// Try to get a [`TrackId`] from a [`Track`].
     pub fn from_track(track: &Track) -> Result<Self> {
         Self::from_track_source(track.as_track_source())
     }
@@ -104,7 +104,7 @@ impl TUITrackId {
     ///
     /// # Panics
     ///
-    /// If somehow a [`MediaTypesThin::Track`] does not have a `file_name`.
+    /// If somehow a [`TrackId::Track`] does not have a `file_name`.
     #[must_use]
     pub fn id_str(&self) -> Cow<'_, str> {
         match &self {
@@ -115,27 +115,34 @@ impl TUITrackId {
         }
     }
 
-    /// Get the current ID to display during loads.
+    /// Get a short display-able identifier for the track.
+    ///
+    /// For example used in the TUI while the track is loading.
+    ///
+    /// # Panics
+    ///
+    /// If somehow a [`TrackId::Track`] does not have a `file_name`.
+    #[must_use]
     pub fn display_short(&self) -> Cow<'_, str> {
         match self {
-            TUITrackId::Track(path_buf) => path_buf
+            TrackId::Track(path_buf) => path_buf
                 .file_name()
                 .expect("There should always be a filename!")
                 .to_string_lossy(),
             // TODO: if parsed as a URL and stored that way, use only the hostname
-            TUITrackId::Radio(url) | TUITrackId::Podcast(url) => url.into(),
+            TrackId::Radio(url) | TrackId::Podcast(url) => url.into(),
         }
     }
 }
 
-impl PartialEq<PlaylistTrackSource> for &TUITrackId {
+impl PartialEq<PlaylistTrackSource> for &TrackId {
     fn eq(&self, other: &PlaylistTrackSource) -> bool {
         match (other, self) {
-            (PlaylistTrackSource::Path(path1), TUITrackId::Track(path2)) => {
+            (PlaylistTrackSource::Path(path1), TrackId::Track(path2)) => {
                 *path1 == path2.to_string_lossy()
             }
-            (PlaylistTrackSource::PodcastUrl(url1), TUITrackId::Podcast(url2))
-            | (PlaylistTrackSource::Url(url1), TUITrackId::Radio(url2)) => url1 == url2,
+            (PlaylistTrackSource::PodcastUrl(url1), TrackId::Podcast(url2))
+            | (PlaylistTrackSource::Url(url1), TrackId::Radio(url2)) => url1 == url2,
             _ => false,
         }
     }
@@ -145,64 +152,62 @@ impl PartialEq<PlaylistTrackSource> for &TUITrackId {
 mod tests {
     use std::path::PathBuf;
 
+    use crate::player::playlist_helpers::PlaylistTrackSource;
     use pretty_assertions::assert_eq;
-    use termusiclib::player::playlist_helpers::PlaylistTrackSource;
 
-    use super::TUITrackId;
+    use super::TrackId;
 
     #[test]
     fn should_allow_new_tracks() {
         assert_eq!(
-            TUITrackId::from_track_source(PlaylistTrackSource::Path("/valid/path.mp3".to_string()))
+            TrackId::from_track_source(PlaylistTrackSource::Path("/valid/path.mp3".to_string()))
                 .unwrap(),
-            TUITrackId::Track(PathBuf::from("/valid/path.mp3"))
+            TrackId::Track(PathBuf::from("/valid/path.mp3"))
         );
         assert_eq!(
-            TUITrackId::from_track_source(PlaylistTrackSource::PodcastUrl(
+            TrackId::from_track_source(PlaylistTrackSource::PodcastUrl(
                 "http://somewhere.com/".to_string()
             ))
             .unwrap(),
-            TUITrackId::Podcast("http://somewhere.com/".to_string())
+            TrackId::Podcast("http://somewhere.com/".to_string())
         );
         assert_eq!(
-            TUITrackId::from_track_source(PlaylistTrackSource::Url(
+            TrackId::from_track_source(PlaylistTrackSource::Url(
                 "http://somewhere.com/".to_string()
             ))
             .unwrap(),
-            TUITrackId::Radio("http://somewhere.com/".to_string())
+            TrackId::Radio("http://somewhere.com/".to_string())
         );
     }
 
     #[test]
     fn should_refuse_invalid_paths() {
-        let err =
-            TUITrackId::from_track_source(PlaylistTrackSource::Path("/invalid/..".to_string()))
-                .unwrap_err();
+        let err = TrackId::from_track_source(PlaylistTrackSource::Path("/invalid/..".to_string()))
+            .unwrap_err();
         assert_eq!(
             err.to_string(),
             "Expected Path source to have a filename component"
         );
-        let err = TUITrackId::from_track_source(PlaylistTrackSource::Path("/invalid/".to_string()))
+        let err = TrackId::from_track_source(PlaylistTrackSource::Path("/invalid/".to_string()))
             .unwrap_err();
         assert_eq!(err.to_string(), "Unsupported File type for path!");
         let err =
-            TUITrackId::from_track_source(PlaylistTrackSource::Path("/invalid/no_ext".to_string()))
+            TrackId::from_track_source(PlaylistTrackSource::Path("/invalid/no_ext".to_string()))
                 .unwrap_err();
         assert_eq!(err.to_string(), "Unsupported File type for path!");
-        let err = TUITrackId::from_track_source(PlaylistTrackSource::Path(
-            "/invalid/bad.ext".to_string(),
-        ))
-        .unwrap_err();
+        let err =
+            TrackId::from_track_source(PlaylistTrackSource::Path("/invalid/bad.ext".to_string()))
+                .unwrap_err();
         assert_eq!(err.to_string(), "Unsupported File type for path!");
     }
 
     #[test]
     fn should_refuse_invalid_urls() {
         let err =
-            TUITrackId::from_track_source(PlaylistTrackSource::PodcastUrl("/nowhere".to_string()))
+            TrackId::from_track_source(PlaylistTrackSource::PodcastUrl("/nowhere".to_string()))
                 .unwrap_err();
         assert_eq!(err.to_string(), "Expected Podcast source to be a valid url");
-        let err = TUITrackId::from_track_source(PlaylistTrackSource::Url("/nowhere".to_string()))
+        let err = TrackId::from_track_source(PlaylistTrackSource::Url("/nowhere".to_string()))
             .unwrap_err();
         assert_eq!(err.to_string(), "Expected Url source to be a valid url");
     }
