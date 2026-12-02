@@ -13,7 +13,6 @@ use termusiclib::player::{
 };
 use termusiclib::podcast::db::Database as DBPod;
 use termusiclib::track::{MediaTypes, MediaTypesSimple, Track};
-use termusiclib::utils::get_app_config_path;
 use tokio::sync::broadcast;
 
 pub use backends::{Backend, BackendSelect};
@@ -98,12 +97,10 @@ impl GeneralPlayer {
         stream_tx: StreamTX,
         playlist: SharedPlaylist,
         run_info: SharedRunInfo,
+        db_podcast: DBPod,
     ) -> Result<Self> {
         let backend = Backend::new_select(backend, config.clone(), cmd_tx.clone());
 
-        let db_path = get_app_config_path().with_context(|| "failed to get podcast db path.")?;
-
-        let db_podcast = DBPod::new(&db_path).with_context(|| "error connecting to podcast db.")?;
         let config_read = config.read();
         let db = Database::new_default_path()?;
 

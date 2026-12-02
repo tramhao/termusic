@@ -80,9 +80,10 @@ impl Playlist {
     pub fn new_shared(
         config: &SharedServerSettings,
         stream_tx: StreamTX,
+        db_pod: &DBPod,
     ) -> Result<SharedPlaylist> {
         let mut playlist = Self::new(config, stream_tx);
-        playlist.load_apply()?;
+        playlist.load_apply(db_pod)?;
 
         Ok(Arc::new(RwLock::new(playlist)))
     }
@@ -185,10 +186,8 @@ impl Playlist {
     /// # Errors
     ///
     /// See [`load`](Self::load)
-    pub fn load_apply(&mut self) -> Result<()> {
-        let db_path = get_app_config_path()?;
-        let db_podcast = DBPod::new(&db_path)?;
-        let (current_track_index, tracks) = save_load::load(&get_playlist_path()?, &db_podcast)?;
+    pub fn load_apply(&mut self, db_pod: &DBPod) -> Result<()> {
+        let (current_track_index, tracks) = save_load::load(&get_playlist_path()?, db_pod)?;
         self.current_track_index = current_track_index;
         self.tracks = tracks;
         self.is_modified = false;

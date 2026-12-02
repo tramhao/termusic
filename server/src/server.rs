@@ -17,7 +17,9 @@ use termusiclib::player::protobuf::stream::stream_events_server::StreamEventsSer
 use termusiclib::player::{
     ChangeLoopMode, ChangeSpeed, ChangeVolume, PlayerProgress, RunningStatus, SeekReq,
 };
+use termusiclib::podcast::db::Database as DBPod;
 use termusiclib::track::{MediaTypesSimple, Track};
+use termusiclib::utils::get_app_config_path;
 use termusiclib::{podcast, utils};
 use termusicplayback::player_cmd::{
     PlayerCmd, PlayerCmdReciever, PlayerCmdSender, PlayerErrorType,
@@ -141,14 +143,18 @@ async fn actual_main() -> Result<()> {
         }
     };
 
+    let db_path = get_app_config_path().with_context(|| "failed to get podcast db path.")?;
+
+    let db_podcast = DBPod::new(&db_path).with_context(|| "error connecting to podcast db.")?;
+
     let config = new_shared_server_settings(config);
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let cmd_tx = PlayerCmdSender::new(cmd_tx);
     // Note that the channel size might quickly become too low if there is a massive delete (like removing the non-existent tracks from the playlist)
     let (stream_tx, _) = broadcast::channel(64); // at current, this should use about 64 * 64 = 4096 (bytes), or 4kb for short
 
-    let playlist =
-        Playlist::new_shared(&config, stream_tx.clone()).context("Failed to load playlist")?;
+    let playlist = Playlist::new_shared(&config, stream_tx.clone(), &db_podcast)
+        .context("Failed to load playlist")?;
 
     let run_info = Arc::new(RwLock::new(RunInfo::default()));
 
@@ -202,6 +208,7 @@ async fn actual_main() -> Result<()> {
                 playlist,
                 run_info,
                 &active_connections_data,
+                db_podcast,
             );
             let _ = player_handle_os_tx.send(res);
         })?;
@@ -328,9 +335,11 @@ fn player_loop(
     playlist: SharedPlaylist,
     run_info: SharedRunInfo,
     active_connections_data: &ActiveConnections,
+    db_podcast: DBPod,
 ) -> Result<()> {
-    let mut player =
-        GeneralPlayer::new_backend(backend, config, cmd_tx, stream_tx, playlist, run_info)?;
+    let mut player = GeneralPlayer::new_backend(
+        backend, config, cmd_tx, stream_tx, playlist, run_info, db_podcast,
+    )?;
 
     let mut had_enqueue_error = false;
     let mut should_quit = false;
