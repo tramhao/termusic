@@ -335,7 +335,7 @@ impl GeneralPlayer {
 
     /// Record that a track was started — bumps play count and last-played timestamp.
     fn record_track_play(&self, track: &TrackType) {
-        let TrackId::Track(path) = &track.as_track_id().expect("Expected to always succeed") else {
+        let TrackId::Track(path) = &track.as_trackid() else {
             return;
         };
 
@@ -613,10 +613,7 @@ impl GeneralPlayer {
         };
 
         if time_before_save < position.as_secs() {
-            if let Err(err) = self.set_last_position(
-                &track.as_track_id().expect("Expected to always succeed"),
-                Some(position),
-            ) {
+            if let Err(err) = self.set_last_position(&track.as_trackid(), Some(position)) {
                 error!("Saving last_position failed. Error: {err:#?}");
             }
         } else {
@@ -631,7 +628,7 @@ impl GeneralPlayer {
     /// If the `Track` and `TrackId` impls mismatch.
     pub fn player_restore_last_position(&mut self) {
         let run_info = self.run_info.read();
-        let Some(track) = run_info.current_track().cloned() else {
+        let Some(track_type) = run_info.current_track().cloned() else {
             info!("Not restoring Last position as there is no current track");
             return;
         };
@@ -645,9 +642,9 @@ impl GeneralPlayer {
             .settings
             .player
             .remember_position
-            .is_enabled_for(track.media_type())
+            .is_enabled_for(track_type.media_type())
         {
-            match track.as_track_id().expect("Expected to always succeed!") {
+            match track_type.as_trackid() {
                 TrackId::Track(track_path) => {
                     let res = track_ops::get_last_position(&self.db.get_connection(), &track_path);
                     if let Ok(Some(last_pos)) = res {
@@ -666,17 +663,12 @@ impl GeneralPlayer {
         } else {
             info!(
                 "Not restoring Last position as it is not enabled for {:#?}",
-                track.media_type()
+                track_type.media_type()
             );
         }
 
         // should we really reset here already instead of just waiting until either next track or exit?
-        if restored
-            && let Err(err) = self.set_last_position(
-                &track.as_track_id().expect("Expected to always succeed"),
-                None,
-            )
-        {
+        if restored && let Err(err) = self.set_last_position(&track_type.as_trackid(), None) {
             error!("Resetting last_position failed. Error: {err:#?}");
         }
     }
@@ -691,7 +683,7 @@ impl GeneralPlayer {
     pub fn handle_loaded_current_track(&mut self, track: Arc<Track>) -> bool {
         let mut run_info = self.run_info.write();
         if let Some(TrackType::Loading(id)) = &run_info.current_track()
-            && *id == TrackId::from_track(&track).expect("Expected id to be valid!")
+            && *id == track.as_trackid()
         {
             run_info.set_current_track(TrackType::Present(track));
             drop(run_info);

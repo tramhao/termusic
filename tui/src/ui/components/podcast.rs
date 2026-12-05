@@ -1023,8 +1023,9 @@ impl Model {
             return Ok(());
         }
         if let Some(track) = self.playback.current_track()
-            && let TrackId::Podcast(url) = track.as_track_id()?
+            && let TrackId::Podcast(url) = track.as_trackid()
         {
+            // TODO: episode url database lookup
             'outer: for pod in &mut self.podcast.podcasts {
                 for ep in &mut pod.episodes {
                     if ep.url == url {

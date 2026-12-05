@@ -115,9 +115,7 @@ impl TrackLoadActor {
         let track = Self::load_single_track(self.db_pod.clone(), id).await?;
 
         let mut cache = self.cache.write();
-        let track = cache
-            .insert_new(track)
-            .expect("Expected insert to not fail");
+        let track = cache.insert_new(track);
 
         if notify {
             self.send_response(Msg::Playlist(PLMsg::TrackNotify(track.clone())));
@@ -138,11 +136,11 @@ impl TrackLoadActor {
                 })
                 .await??
             }
-            TrackId::Radio(url) => Track::new_radio(url),
+            TrackId::Radio(url) => Track::new_radio(url)?,
             TrackId::Podcast(url) => {
                 // TODO: refactor to have everything necessary send over grpc instead of having the TUI access to the database
                 let ep = db_pod.get_episode_by_url(&url)?;
-                Track::from_podcast_episode(&ep)
+                Track::from_podcast_episode(&ep)?
             }
         };
 

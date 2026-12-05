@@ -1,6 +1,5 @@
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
-use anyhow::{Result, bail};
 use lru::LruCache;
 use parking_lot::RwLock;
 use termusiclib::track::{Track, TrackId};
@@ -100,40 +99,19 @@ impl TrackCache {
     }
 
     /// Insert new values to be cached.
-    ///
-    /// # Errors
-    ///
-    /// If `Track` and `TrackId` impls mismatch.
-    pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
+    pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
         let track = track.into();
-        let id = match TrackId::from_track(&track) {
-            Ok(v) => v,
-            Err(err) => {
-                // TODO: "Track" should also have the same invariants so that we can remove this
-                error!("Failed to convert to proper track for {track:#?}: {err:#?}");
-                bail!("Failed to convert to proper track for {track:#?}: {err:#?}")
-            }
-        };
+        let id = track.as_trackid();
         // dont overwrite existing value, if it already exists
-        Ok(self.lru.get_or_insert(id, || track))
+        self.lru.get_or_insert(id, || track)
     }
 
     /// Insert new values to be pinned.
-    ///
-    /// # Errors
-    ///
-    /// If `Track` and `TrackId` impls mismatch.
-    pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
+    pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
         let track = track.into();
-        let id = match TrackId::from_track(&track) {
-            Ok(v) => v,
-            Err(err) => {
-                error!("Failed to convert to proper track for {track:#?}: {err:#?}");
-                bail!("Failed to convert to proper track for {track:#?}: {err:#?}")
-            }
-        };
+        let id = track.as_trackid();
         // dont overwrite existing value, if it already exists
-        Ok(self.pinned.entry(id).or_insert_with(|| track))
+        self.pinned.entry(id).or_insert_with(|| track)
     }
 
     /// Clear the `pinned` [`HashMap`] for overwriting with new pinned tracks, without increasing capacity.
@@ -187,7 +165,7 @@ mod test {
         let url1 = "https://example.com";
 
         assert_eq!(
-            cache.insert_new(ensured_track(url1)).unwrap(),
+            cache.insert_new(ensured_track(url1)),
             &Arc::new(ensured_track(url1))
         );
 
@@ -200,7 +178,7 @@ mod test {
         let url2 = "https://example2.com";
 
         assert_eq!(
-            cache.insert_new_pinned(ensured_track(url2)).unwrap(),
+            cache.insert_new_pinned(ensured_track(url2)),
             &Arc::new(ensured_track(url2))
         );
 
@@ -219,11 +197,11 @@ mod test {
 
         // setup
         assert_eq!(
-            cache.insert_new(ensured_track(url1)).unwrap(),
+            cache.insert_new(ensured_track(url1)),
             &Arc::new(ensured_track(url1))
         );
         assert_eq!(
-            cache.insert_new_pinned(ensured_track(url1)).unwrap(),
+            cache.insert_new_pinned(ensured_track(url1)),
             &Arc::new(ensured_track(url1))
         );
 

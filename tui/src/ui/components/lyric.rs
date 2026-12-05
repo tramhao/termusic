@@ -175,7 +175,7 @@ impl Model {
         let mut pod_title = String::new();
         let mut ep_for_lyric = None;
         if let Some(track) = self.playback.current_track()
-            && let TrackId::Podcast(url) = track.as_track_id().expect("Properly formatted id")
+            && let TrackId::Podcast(url) = track.as_trackid()
         {
             'outer: for pod in &self.podcast.podcasts {
                 for ep in &pod.episodes {

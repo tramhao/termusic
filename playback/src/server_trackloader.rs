@@ -142,9 +142,7 @@ impl TrackLoadActor {
         let track = Self::load_single_track(self.db_pod.clone(), id).await?;
 
         let mut cache = self.cache.write();
-        let track = cache
-            .insert_new(track)
-            .expect("Expected insert to not fail");
+        let track = cache.insert_new(track);
 
         self.send_response(PlayerCmd::TrackDataReady(track.clone()));
 
@@ -246,10 +244,7 @@ impl TrackLoadActor {
         for res in res {
             let track = res?;
 
-            tracks.insert(
-                TrackId::from_track(&track).expect("Convertion to succeed"),
-                Arc::new(track),
-            );
+            tracks.insert(track.as_trackid(), Arc::new(track));
         }
 
         Ok(tracks)

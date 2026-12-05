@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use anyhow::Result;
 use termusiclib::{
     player::{RunningStatus, UpdateEvents},
     track::{MediaTypesSimple, Track, TrackId},
@@ -25,14 +24,11 @@ impl TrackType {
     }
 
     /// Get the current value as a [`TrackId`], regardless if loading or present.
-    ///
-    /// # Errors
-    ///
-    /// If the `Track` and `TrackId` impl mismatch.
-    pub fn as_track_id(&self) -> Result<TrackId> {
+    #[must_use]
+    pub fn as_trackid(&self) -> TrackId {
         match self {
-            TrackType::Loading(track_id) => Ok(track_id.clone()),
-            TrackType::Present(track) => TrackId::from_track(track),
+            TrackType::Loading(track_id) => track_id.clone(),
+            TrackType::Present(track) => track.as_trackid(),
         }
     }
 

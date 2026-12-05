@@ -27,8 +27,8 @@ use termusicplayback::player_cmd::{
 };
 use termusicplayback::{
     Backend, BackendSelect, GeneralPlayer, Playlist, RunInfo, SharedPlaylist, SharedRunInfo,
-    SharedTrackCache, SpeedSigned, TrackCache, TrackLoadActor, TrackLoadActorSender, VolumeSigned,
-    quit_sources,
+    SharedTrackCache, SpeedSigned, TrackCache, TrackLoadActor, TrackLoadActorSender, TrackType,
+    VolumeSigned, quit_sources,
 };
 use tokio::runtime::Handle;
 use tokio::select;
@@ -553,7 +553,7 @@ fn player_loop(
                     .run_info
                     .read()
                     .current_track()
-                    .map(|tt| tt.as_track_id().expect("Expected convertion to succeed"))
+                    .map(TrackType::as_trackid)
                 {
                     update_metadata_changed(&mut p_tick, &player, &trackid);
                 }
@@ -662,7 +662,7 @@ fn player_loop(
                     .run_info
                     .read()
                     .current_track()
-                    .map(|tt| tt.as_track_id().expect("Expected convertion to succeed"))
+                    .map(TrackType::as_trackid)
                 {
                     let mut p_tick = playerstats.lock();
                     update_metadata_changed(&mut p_tick, &player, &trackid);

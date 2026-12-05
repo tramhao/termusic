@@ -6,8 +6,7 @@ use std::{
 };
 
 use crate::{
-    player::playlist_helpers::PlaylistTrackSource,
-    track::{MediaTypesSimple, Track},
+    player::playlist_helpers::PlaylistTrackSource, track::MediaTypesSimple,
     utils::filetype_supported,
 };
 use anyhow::{Context, Result, bail};
@@ -79,7 +78,7 @@ impl TrackId {
         if path.file_name().is_none() {
             bail!("Expected Path source to have a filename component");
         }
-        if !filetype_supported(&path) {
+        if !filetype_supported(path) {
             bail!("Unsupported File type for path!");
         }
         Ok(())
@@ -123,11 +122,6 @@ impl TrackId {
                 Ok(Self::Podcast(url))
             }
         }
-    }
-
-    /// Try to get a [`TrackId`] from a [`Track`].
-    pub fn from_track(track: &Track) -> Result<Self> {
-        Self::from_track_source(track.as_track_source())
     }
 
     /// Get a display-able identifier.
@@ -236,9 +230,9 @@ mod tests {
         let err =
             TrackId::from_track_source(PlaylistTrackSource::PodcastUrl("/nowhere".to_string()))
                 .unwrap_err();
-        assert_eq!(err.to_string(), "Expected Podcast source to be a valid url");
+        assert_eq!(err.to_string(), "Expected Podcast URL to be valid");
         let err = TrackId::from_track_source(PlaylistTrackSource::Url("/nowhere".to_string()))
             .unwrap_err();
-        assert_eq!(err.to_string(), "Expected Url source to be a valid url");
+        assert_eq!(err.to_string(), "Expected URL to be valid");
     }
 }

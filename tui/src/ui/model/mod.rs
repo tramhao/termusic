@@ -128,10 +128,10 @@ impl TrackType {
     }
 
     /// Get the current value as a [`TrackId`], regardless if loading or present.
-    pub fn as_track_id(&self) -> Result<TrackId> {
+    pub fn as_trackid(&self) -> TrackId {
         match self {
-            TrackType::Loading(tuitrack_id) => Ok(tuitrack_id.clone()),
-            TrackType::Present(track) => TrackId::from_track(track),
+            TrackType::Loading(track_id) => track_id.clone(),
+            TrackType::Present(track) => track.as_trackid(),
         }
     }
 
@@ -232,7 +232,7 @@ impl Playback {
     /// Returns `true` if the value was successfully applied.
     pub fn handle_loaded_current_track(&mut self, track: Arc<Track>) -> bool {
         if let Some(TrackType::Loading(id)) = &self.current_track
-            && *id == TrackId::from_track(&track).expect("Expected id to be valid!")
+            && *id == track.as_trackid()
         {
             self.current_track = Some(TrackType::Present(track));
             true

@@ -1,6 +1,5 @@
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
-use anyhow::{Result, bail};
 use lru::LruCache;
 use parking_lot::RwLock;
 use termusiclib::track::{Track, TrackId};
@@ -112,32 +111,19 @@ impl TrackCache {
     }
 
     /// Insert new values to be cached.
-    pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
+    pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
         let track = track.into();
-        let id = match TrackId::from_track(&track) {
-            Ok(v) => v,
-            Err(err) => {
-                // TODO: "Track" should also have the same invariants so that we can remove this
-                error!("Failed to convert to proper track for {track:#?}: {err:#?}");
-                bail!("Failed to convert to proper track for {track:#?}: {err:#?}")
-            }
-        };
+        let id = track.as_trackid();
         // dont overwrite existing value, if it already exists
-        Ok(self.lru.get_or_insert(id, || track))
+        self.lru.get_or_insert(id, || track)
     }
 
     /// Insert new values to be pinned.
-    pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> Result<&Arc<Track>> {
+    pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
         let track = track.into();
-        let id = match TrackId::from_track(&track) {
-            Ok(v) => v,
-            Err(err) => {
-                error!("Failed to convert to proper track for {track:#?}: {err:#?}");
-                bail!("Failed to convert to proper track for {track:#?}: {err:#?}")
-            }
-        };
+        let id = track.as_trackid();
         // dont overwrite existing value, if it already exists
-        Ok(self.pinned.entry(id).or_insert_with(|| track))
+        self.pinned.entry(id).or_insert_with(|| track)
     }
 
     /// Clear the `pinned` [`HashMap`] for overwriting with new pinned tracks, without increasing capacity.
@@ -164,6 +150,10 @@ mod test {
         let (tx, rx) = unbounded_channel();
         let cache = TrackCache::new(tx);
         (rx, cache)
+    }
+
+    fn ensured_track(url: &str) -> Track {
+        Track::new_radio(url).expect("Failed to create radio track")
     }
 
     // Invariant: we expect PINNED_TRACKS_MIN to always be less than PINNED_TRACKS_LOAD!
@@ -215,26 +205,26 @@ mod test {
         let url1 = "https://example.com";
 
         assert_eq!(
-            cache.insert_new(Track::new_radio(url1)).unwrap(),
-            &Arc::new(Track::new_radio(url1))
+            cache.insert_new(ensured_track(url1)),
+            &Arc::new(ensured_track(url1))
         );
 
         assert_eq!(
             cache.try_get_track(&TrackId::Radio(url1.to_string())),
-            Some(Arc::new(Track::new_radio(url1)))
+            Some(Arc::new(ensured_track(url1)))
         );
         assert_eq!(rx.len(), 0);
 
         let url2 = "https://example2.com";
 
         assert_eq!(
-            cache.insert_new_pinned(Track::new_radio(url2)).unwrap(),
-            &Arc::new(Track::new_radio(url2))
+            cache.insert_new_pinned(ensured_track(url2)),
+            &Arc::new(ensured_track(url2))
         );
 
         assert_eq!(
             cache.try_get_track(&TrackId::Radio(url2.to_string())),
-            Some(Arc::new(Track::new_radio(url2)))
+            Some(Arc::new(ensured_track(url2)))
         );
         assert_eq!(rx.len(), 0);
     }
@@ -247,17 +237,17 @@ mod test {
 
         // setup
         assert_eq!(
-            cache.insert_new(Track::new_radio(url1)).unwrap(),
-            &Arc::new(Track::new_radio(url1))
+            cache.insert_new(ensured_track(url1)),
+            &Arc::new(ensured_track(url1))
         );
         assert_eq!(
-            cache.insert_new_pinned(Track::new_radio(url1)).unwrap(),
-            &Arc::new(Track::new_radio(url1))
+            cache.insert_new_pinned(ensured_track(url1)),
+            &Arc::new(ensured_track(url1))
         );
 
         assert_eq!(
             cache.try_get_track(&TrackId::Radio(url1.to_string())),
-            Some(Arc::new(Track::new_radio(url1)))
+            Some(Arc::new(ensured_track(url1)))
         );
         assert_eq!(rx.len(), 0);
 
