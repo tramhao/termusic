@@ -657,128 +657,150 @@ impl Model {
         vec
     }
 
+    /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.
+    fn database_search_playlist(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+        let path = Path::new(val);
+        if let Ok(vec) = playlist_get_vec(path) {
+            let mut vec_db = Vec::with_capacity(vec.len());
+            let conn = self.db.get_connection();
+            for item in vec {
+                let path = Path::new(&item);
+                // TODO: do we really need to lookup each value in a playlist in the database first?
+                let track = track_ops::get_track_from_path(&conn, path);
+                if let Ok(i) = track {
+                    vec_db.push(i);
+                }
+            }
+            return Some(vec_db);
+        }
+
+        None
+    }
+
+    /// Assemble a list of tracks for the [`Artist`](SearchCriteria::Artist) search criteria.
+    fn database_search_artist(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+        let mut result = Vec::new();
+        let conn = self.db.get_connection();
+        let all_artists = artist_ops::get_all_artists_like(
+            &conn,
+            &format!("%{val}%"),
+            artist_ops::RowOrdering::IdAsc,
+        );
+        if let Ok(all_artists) = all_artists {
+            for artist in all_artists {
+                let all_tracks = track_ops::get_tracks_from_artist(
+                    &conn,
+                    &artist.name,
+                    track_ops::RowOrdering::IdAsc,
+                );
+                if let Ok(all_tracks) = all_tracks {
+                    result.extend(all_tracks);
+                }
+            }
+        }
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Album`](SearchCriteria::Album) search criteria.
+    fn database_search_album(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+        let mut result = Vec::new();
+        let conn = self.db.get_connection();
+        let all_albums = album_ops::get_all_albums_like(
+            &conn,
+            &format!("%{val}%"),
+            album_ops::RowOrdering::IdAsc,
+        );
+        if let Ok(all_albums) = all_albums {
+            for album in all_albums {
+                let all_tracks = track_ops::get_tracks_from_album(
+                    &conn,
+                    &album.title,
+                    &album.artist_display,
+                    track_ops::RowOrdering::IdAsc,
+                );
+                if let Ok(all_tracks) = all_tracks {
+                    result.extend(all_tracks);
+                }
+            }
+        }
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Genre`](SearchCriteria::Genre) search criteria.
+    fn database_search_genre(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+        let mut result = Vec::new();
+        let conn = self.db.get_connection();
+        let all_tracks = if val == "[unknown]" {
+            track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
+        } else {
+            track_ops::get_tracks_from_genre_like(
+                &conn,
+                &format!("%{val}%"),
+                track_ops::RowOrdering::IdAsc,
+            )
+        };
+        if let Ok(all_tracks) = all_tracks {
+            result.extend(all_tracks);
+        }
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Directory`](SearchCriteria::Directory) search criteria.
+    fn database_search_directory(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+        let mut result = Vec::new();
+        let conn = self.db.get_connection();
+        let dir = Path::new(val);
+        let all_tracks =
+            track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
+        if let Ok(all_tracks) = all_tracks {
+            result.extend(all_tracks);
+        }
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
     /// Find all tracks for the given [`criteria`](SearchCriteria) which matches `val`.
     ///
     /// Or for the [`Playlist`](SearchCriteria::Playlist) case, `val` is the path of the playlist.
-    #[expect(clippy::too_many_lines)]
     pub fn database_get_tracks_by_criteria(
         &mut self,
         criteria: SearchCriteria,
         val: &str,
     ) -> Option<Vec<TrackRead>> {
         match criteria {
-            SearchCriteria::Playlist => {
-                let path = Path::new(val);
-                if let Ok(vec) = playlist_get_vec(path) {
-                    let mut vec_db = Vec::with_capacity(vec.len());
-                    let conn = self.db.get_connection();
-                    for item in vec {
-                        let path = Path::new(&item);
-                        // TODO: do we really need to lookup each value in a playlist in the database first?
-                        let track = track_ops::get_track_from_path(&conn, path);
-                        if let Ok(i) = track {
-                            vec_db.push(i);
-                        }
-                    }
-                    return Some(vec_db);
-                }
-            }
-            SearchCriteria::Artist => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let all_artists = artist_ops::get_all_artists_like(
-                    &conn,
-                    &format!("%{val}%"),
-                    artist_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_artists) = all_artists {
-                    for artist in all_artists {
-                        let all_tracks = track_ops::get_tracks_from_artist(
-                            &conn,
-                            &artist.name,
-                            track_ops::RowOrdering::IdAsc,
-                        );
-                        if let Ok(all_tracks) = all_tracks {
-                            result.extend(all_tracks);
-                        }
-                    }
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
-            SearchCriteria::Album => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let all_albums = album_ops::get_all_albums_like(
-                    &conn,
-                    &format!("%{val}%"),
-                    album_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_albums) = all_albums {
-                    for album in all_albums {
-                        let all_tracks = track_ops::get_tracks_from_album(
-                            &conn,
-                            &album.title,
-                            &album.artist_display,
-                            track_ops::RowOrdering::IdAsc,
-                        );
-                        if let Ok(all_tracks) = all_tracks {
-                            result.extend(all_tracks);
-                        }
-                    }
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
-            SearchCriteria::Genre => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let all_tracks = if val == "[unknown]" {
-                    track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
-                } else {
-                    track_ops::get_tracks_from_genre_like(
-                        &conn,
-                        &format!("%{val}%"),
-                        track_ops::RowOrdering::IdAsc,
-                    )
-                };
-                if let Ok(all_tracks) = all_tracks {
-                    result.extend(all_tracks);
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
-            SearchCriteria::Directory => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let dir = Path::new(val);
-                let all_tracks =
-                    track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
-                if let Ok(all_tracks) = all_tracks {
-                    result.extend(all_tracks);
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
+            SearchCriteria::Playlist => self.database_search_playlist(val),
+            SearchCriteria::Artist => self.database_search_artist(val),
+            SearchCriteria::Album => self.database_search_album(val),
+            SearchCriteria::Genre => self.database_search_genre(val),
+            SearchCriteria::Directory => self.database_search_directory(val),
         }
-
-        None
     }
 
     /// Update view `Tracks` by populating it with items from the selected `Result`(view) index.
