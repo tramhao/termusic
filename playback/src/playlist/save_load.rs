@@ -53,6 +53,7 @@ pub fn load(from_path: &Path, db_pod: &DBPod) -> Result<(usize, Vec<Track>)> {
         }
 
         if line.starts_with("http") {
+            // TODO: podcast Episode's url are not indexed, causing full table scans per lookup. Add indexes
             if let Ok(ep) = db_pod.get_episode_by_url(&line) {
                 let track = Track::from_podcast_episode(&ep);
                 playlist_items.push(track);
