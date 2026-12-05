@@ -69,19 +69,6 @@ impl PodcastTrackData {
     pub fn image_url(&self) -> Option<&str> {
         self.image_url.as_deref()
     }
-
-    /// Create new [`PodcastTrackData`] with only the url.
-    ///
-    /// This should mainly be used for tests only.
-    #[must_use]
-    pub fn new(url: String) -> Self {
-        Self {
-            url,
-
-            localfile: None,
-            image_url: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,14 +82,6 @@ impl RadioTrackData {
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
-    }
-
-    /// Create new [`RadioTrackData`] with only the url.
-    ///
-    /// This should mainly be used for tests only.
-    #[must_use]
-    pub fn new(url: String) -> Self {
-        Self { url }
     }
 }
 
@@ -140,18 +119,6 @@ impl TrackData {
     #[must_use]
     pub fn file_type(&self) -> Option<FileType> {
         self.file_type
-    }
-
-    /// Create new [`TrackData`] with only the path.
-    ///
-    /// This should mainly be used for tests only.
-    #[must_use]
-    pub fn new(path: PathBuf) -> Self {
-        Self {
-            path,
-            album: None,
-            file_type: None,
-        }
     }
 }
 
