@@ -1,4 +1,4 @@
-use std::{num::NonZeroUsize, sync::Arc};
+use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
 use anyhow::{Result, bail};
 use lru::LruCache;
@@ -20,7 +20,7 @@ pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 #[derive(Debug, Clone)]
 #[must_use]
 pub struct TrackCache {
-    pinned: LruCache<TrackId, Arc<Track>>,
+    pinned: HashMap<TrackId, Arc<Track>>,
 
     lru: LruCache<TrackId, Arc<Track>>,
 
@@ -35,7 +35,7 @@ impl TrackCache {
 
     /// Create a new Cache for tracks, based on [`TrackId`] being the key, and [`Track`] being the value.
     pub fn new(tx: TrackLoadActorSender) -> Self {
-        let pinned = LruCache::new(Self::PINNED_TRACKS_SIZE);
+        let pinned = HashMap::with_capacity(Self::PINNED_TRACKS_SIZE.get());
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
 
         Self { pinned, lru, tx }
@@ -96,7 +96,7 @@ impl TrackCache {
     #[allow(dead_code)] // "expect" does not work here due to usage in tests
     pub fn unset(&mut self, id: &TrackId) {
         let _ = self.lru.pop(id);
-        let _ = self.pinned.pop(id);
+        let _ = self.pinned.remove(id);
     }
 
     /// Insert new values to be cached.
@@ -133,7 +133,12 @@ impl TrackCache {
             }
         };
         // dont overwrite existing value, if it already exists
-        Ok(self.pinned.get_or_insert(id, || track))
+        Ok(self.pinned.entry(id).or_insert_with(|| track))
+    }
+
+    /// Clear the `pinned` [`HashMap`] for overwriting with new pinned tracks, without increasing capacity.
+    pub fn clear_pinned(&mut self) {
+        self.pinned.clear();
     }
 }
 
