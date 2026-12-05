@@ -153,16 +153,16 @@ impl TrackLoadActor {
     async fn load_pinned_tracks(&self, ids: HashSet<TrackId>) -> Result<()> {
         let mut set = JoinSet::new();
 
+        let mut existing = Vec::new();
+
         // a simple "drop(cache)" does not satisfy clippy here, so a block is used
         {
             let mut cache = self.cache.write();
 
             for id in ids {
-                // if it already exist, no need to fetch again
+                // if it already exists, no need to fetch again
                 if let Some(track) = cache.try_get_cached(&id) {
-                    // We currently dont core about the Ok value, and for the error, we dont care if it did not work
-                    // A log is still put out. Ultimately, TrackId and Track should share the same invariants.
-                    let _ = cache.insert_new_pinned(track);
+                    existing.push(track);
                     continue;
                 }
 
@@ -173,6 +173,13 @@ impl TrackLoadActor {
         let res = set.join_all().await;
 
         let mut cache = self.cache.write();
+
+        cache.clear_pinned();
+
+        for track in existing {
+            // As they already existed, it should never error again.
+            let _ = cache.insert_new_pinned(track);
+        }
 
         for res in res {
             let track = res?;

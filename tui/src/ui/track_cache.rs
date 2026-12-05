@@ -1,4 +1,4 @@
-use std::{num::NonZeroUsize, sync::Arc};
+use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
 use anyhow::{Result, bail};
 use lru::LruCache;
@@ -8,6 +8,7 @@ use termusiclib::track::{Track, TrackId};
 use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
 
 /// The minimal amount of pinned tracks remaining before the current track in the playlist before fetching more data.
+/// This is always less than [`PINNED_TRACKS_LOAD`].
 pub const PINNED_TRACKS_MIN: NonZeroUsize = NonZeroUsize::new(5).expect("Const number");
 /// The amount of tracks to load for pinned once below [`PINNED_TRACKS_MIN`].
 pub const PINNED_TRACKS_LOAD: NonZeroUsize = NonZeroUsize::new(10).expect("Const number");
@@ -19,7 +20,7 @@ pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 /// It has `pinned` tracks, which are likely to be required very soon (like next track) and less important tracks.
 #[derive(Debug, Clone)]
 pub struct TrackCache {
-    pinned: LruCache<TrackId, Arc<Track>>,
+    pinned: HashMap<TrackId, Arc<Track>>,
 
     lru: LruCache<TrackId, Arc<Track>>,
 
@@ -34,7 +35,7 @@ impl TrackCache {
 
     /// Create a new Cache for tracks, based on [`TrackId`] being the key, and [`Track`] being the value.
     pub fn new(tx: TrackLoadActorSender) -> Self {
-        let pinned = LruCache::new(Self::PINNED_TRACKS_SIZE);
+        let pinned = HashMap::with_capacity(Self::PINNED_TRACKS_SIZE.get());
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
 
         Self { pinned, lru, tx }
@@ -107,7 +108,7 @@ impl TrackCache {
     #[allow(dead_code)] // "expect" does not work here due to usage in tests
     pub fn unset(&mut self, id: &TrackId) {
         let _ = self.lru.pop(id);
-        let _ = self.pinned.pop(id);
+        let _ = self.pinned.remove(id);
     }
 
     /// Insert new values to be cached.
@@ -136,7 +137,12 @@ impl TrackCache {
             }
         };
         // dont overwrite existing value, if it already exists
-        Ok(self.pinned.get_or_insert(id, || track))
+        Ok(self.pinned.entry(id).or_insert_with(|| track))
+    }
+
+    /// Clear the `pinned` [`HashMap`] for overwriting with new pinned tracks, without increasing capacity.
+    pub fn clear_pinned(&mut self) {
+        self.pinned.clear();
     }
 }
 
@@ -147,7 +153,10 @@ mod test {
     use pretty_assertions::assert_eq;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-    use crate::ui::model::TMPTrackLoadMsg;
+    use crate::ui::{
+        model::TMPTrackLoadMsg,
+        track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN},
+    };
 
     use super::{Track, TrackCache, TrackId};
 
@@ -155,6 +164,12 @@ mod test {
         let (tx, rx) = unbounded_channel();
         let cache = TrackCache::new(tx);
         (rx, cache)
+    }
+
+    // Invariant: we expect PINNED_TRACKS_MIN to always be less than PINNED_TRACKS_LOAD!
+    #[test]
+    fn const_pinned_min_should_be_less_than_pinned_load() {
+        assert!(PINNED_TRACKS_MIN.get() < PINNED_TRACKS_LOAD.get());
     }
 
     #[test]
