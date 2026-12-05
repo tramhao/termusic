@@ -804,6 +804,8 @@ impl Model {
     /// Find all tracks for the given [`criteria`](SearchCriteria) which matches `val`.
     ///
     /// Or for the [`Playlist`](SearchCriteria::Playlist) case, `val` is the path of the playlist.
+    ///
+    /// Returns [`None`] if no tracks match the given criteria or an error occurs during retrieval.
     pub fn database_get_tracks_by_criteria(
         &mut self,
         criteria: SearchCriteria,
@@ -820,16 +822,13 @@ impl Model {
 
     /// Update view `Tracks` by populating it with items from the selected `Result`(view) index.
     pub fn database_update_search_tracks(&mut self, index: usize) {
-        self.dw.search_tracks.clear();
         let Some(at_index) = self.dw.search_results.get(index).cloned() else {
             return;
         };
 
-        let Some(result) = self.database_get_tracks_by_criteria(self.dw.criteria, &at_index) else {
-            return;
-        };
-
-        self.dw.search_tracks = result;
+        self.dw.search_tracks = self
+            .database_get_tracks_by_criteria(self.dw.criteria, &at_index)
+            .unwrap_or_default();
 
         self.database_sync_tracks_results();
         self.app.active(&Id::DBListSearchTracks).ok();
