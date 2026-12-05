@@ -690,7 +690,6 @@ impl Model {
 
     /// Assemble a list of tracks for the [`Artist`](SearchCriteria::Artist) search criteria.
     fn database_search_artist(&mut self, artist: &str) -> Option<Vec<TrackRead>> {
-        let mut result = Vec::new();
         let conn = self.db.get_connection();
         let artist = artist_ops::get_artist(&conn, artist);
 
@@ -702,11 +701,11 @@ impl Model {
             }
         };
 
-        let all_tracks =
-            track_ops::get_tracks_from_artist(&conn, &artist.name, track_ops::RowOrdering::IdAsc);
-        if let Ok(all_tracks) = all_tracks {
-            result.extend(all_tracks);
-        }
+        let Ok(mut result) =
+            track_ops::get_tracks_from_artist(&conn, &artist.name, track_ops::RowOrdering::IdAsc)
+        else {
+            return None;
+        };
 
         if result.is_empty() {
             return None;
@@ -754,7 +753,6 @@ impl Model {
 
     /// Assemble a list of tracks for the [`Genre`](SearchCriteria::Genre) search criteria.
     fn database_search_genre(&mut self, genre: &str) -> Option<Vec<TrackRead>> {
-        let mut result = Vec::new();
         let conn = self.db.get_connection();
         let all_tracks = if genre == "[unknown]" {
             track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
@@ -762,15 +760,13 @@ impl Model {
             track_ops::get_tracks_from_genre(&conn, Some(genre), track_ops::RowOrdering::IdAsc)
         };
 
-        let all_tracks = match all_tracks {
+        let mut result = match all_tracks {
             Ok(v) => v,
             Err(err) => {
                 warn!("Failed to retrieve tracks: {err}");
                 return None;
             }
         };
-
-        result.extend(all_tracks);
 
         if result.is_empty() {
             return None;
@@ -783,21 +779,18 @@ impl Model {
 
     /// Assemble a list of tracks for the [`Directory`](SearchCriteria::Directory) search criteria.
     fn database_search_directory(&mut self, directory_path: &str) -> Option<Vec<TrackRead>> {
-        let mut result = Vec::new();
         let conn = self.db.get_connection();
         let dir = Path::new(directory_path);
         let all_tracks =
             track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
 
-        let all_tracks = match all_tracks {
+        let mut result = match all_tracks {
             Ok(v) => v,
             Err(err) => {
                 warn!("Failed to retrieve tracks: {err}");
                 return None;
             }
         };
-
-        result.extend(all_tracks);
 
         if result.is_empty() {
             return None;
