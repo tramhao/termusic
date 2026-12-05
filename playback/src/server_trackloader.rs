@@ -161,11 +161,11 @@ impl TrackLoadActor {
                 })
                 .await??
             }
-            TrackId::Radio(url) => Track::new_radio(url),
+            TrackId::Radio(url) => Track::new_radio(url)?,
             TrackId::Podcast(url) => {
                 // TODO: refactor to have everything necessary send over grpc instead of having the TUI access to the database
                 let ep = db_pod.get_episode_by_url(&url)?;
-                Track::from_podcast_episode(&ep)
+                Track::from_podcast_episode(&ep)?
             }
         };
 

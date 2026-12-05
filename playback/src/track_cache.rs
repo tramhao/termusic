@@ -159,6 +159,10 @@ mod test {
         (rx, cache)
     }
 
+    fn ensured_track(url: &str) -> Track {
+        Track::new_radio(url).expect("Failed to create radio track")
+    }
+
     #[test]
     fn should_send_message_to_fetch_tracks_normal_notify() {
         let (mut rx, mut cache) = new_cache();
@@ -183,26 +187,26 @@ mod test {
         let url1 = "https://example.com";
 
         assert_eq!(
-            cache.insert_new(Track::new_radio(url1)).unwrap(),
-            &Arc::new(Track::new_radio(url1))
+            cache.insert_new(ensured_track(url1)).unwrap(),
+            &Arc::new(ensured_track(url1))
         );
 
         assert_eq!(
             cache.try_get_track(&TrackId::Radio(url1.to_string())),
-            Some(Arc::new(Track::new_radio(url1)))
+            Some(Arc::new(ensured_track(url1)))
         );
         assert_eq!(rx.len(), 0);
 
         let url2 = "https://example2.com";
 
         assert_eq!(
-            cache.insert_new_pinned(Track::new_radio(url2)).unwrap(),
-            &Arc::new(Track::new_radio(url2))
+            cache.insert_new_pinned(ensured_track(url2)).unwrap(),
+            &Arc::new(ensured_track(url2))
         );
 
         assert_eq!(
             cache.try_get_track(&TrackId::Radio(url2.to_string())),
-            Some(Arc::new(Track::new_radio(url2)))
+            Some(Arc::new(ensured_track(url2)))
         );
         assert_eq!(rx.len(), 0);
     }
@@ -215,17 +219,17 @@ mod test {
 
         // setup
         assert_eq!(
-            cache.insert_new(Track::new_radio(url1)).unwrap(),
-            &Arc::new(Track::new_radio(url1))
+            cache.insert_new(ensured_track(url1)).unwrap(),
+            &Arc::new(ensured_track(url1))
         );
         assert_eq!(
-            cache.insert_new_pinned(Track::new_radio(url1)).unwrap(),
-            &Arc::new(Track::new_radio(url1))
+            cache.insert_new_pinned(ensured_track(url1)).unwrap(),
+            &Arc::new(ensured_track(url1))
         );
 
         assert_eq!(
             cache.try_get_track(&TrackId::Radio(url1.to_string())),
-            Some(Arc::new(Track::new_radio(url1)))
+            Some(Arc::new(ensured_track(url1)))
         );
         assert_eq!(rx.len(), 0);
 
