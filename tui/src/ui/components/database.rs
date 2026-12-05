@@ -846,7 +846,7 @@ impl Model {
             let search_results = self.dw.search_results.clone();
 
             // With a big library (~9k tracks) this section is pretty slow.
-            // Currently at like 33 seconds; in that time the TUI is not responsive.
+            // Currently at about 20 seconds; in that time the TUI is not responsive.
             trace!("Slow section start: database lookup");
             for result in search_results {
                 if let Some(res) = self.database_get_tracks_by_criteria(self.dw.criteria, &result) {
