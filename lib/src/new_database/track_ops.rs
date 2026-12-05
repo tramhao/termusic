@@ -249,7 +249,7 @@ pub fn get_tracks_from_album(
         ",
         order.as_sql()
     };
-    let mut stmt = conn.prepare(&stmt)?;
+    let mut stmt = conn.prepare_cached(&stmt)?;
 
     let result: Vec<TrackRead> = stmt
         .query_map(
@@ -292,7 +292,7 @@ pub fn get_tracks_from_artist(
         ",
         order.as_sql()
     };
-    let mut stmt = conn.prepare(&stmt)?;
+    let mut stmt = conn.prepare_cached(&stmt)?;
 
     let result: Vec<TrackRead> = stmt
         .query_map(named_params! {":artist": artist}, |row| {
