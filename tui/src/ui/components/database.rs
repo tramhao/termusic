@@ -660,21 +660,31 @@ impl Model {
     /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.
     fn database_search_playlist(&mut self, val: &str) -> Option<Vec<TrackRead>> {
         let path = Path::new(val);
-        if let Ok(vec) = playlist_get_vec(path) {
-            let mut vec_db = Vec::with_capacity(vec.len());
-            let conn = self.db.get_connection();
-            for item in vec {
-                let path = Path::new(&item);
-                // TODO: do we really need to lookup each value in a playlist in the database first?
-                let track = track_ops::get_track_from_path(&conn, path);
-                if let Ok(i) = track {
-                    vec_db.push(i);
-                }
+
+        let lines = match playlist_get_vec(path) {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve playlist: {err}");
+                return None;
             }
-            return Some(vec_db);
+        };
+
+        let mut result = Vec::with_capacity(lines.len());
+        let conn = self.db.get_connection();
+        for item in lines {
+            let path = Path::new(&item);
+            // TODO: do we really need to lookup each value in a playlist in the database first?
+            let track = track_ops::get_track_from_path(&conn, path);
+            if let Ok(i) = track {
+                result.push(i);
+            }
         }
 
-        None
+        if result.is_empty() {
+            return None;
+        }
+
+        Some(result)
     }
 
     /// Assemble a list of tracks for the [`Artist`](SearchCriteria::Artist) search criteria.
@@ -686,16 +696,23 @@ impl Model {
             &format!("%{val}%"),
             artist_ops::RowOrdering::IdAsc,
         );
-        if let Ok(all_artists) = all_artists {
-            for artist in all_artists {
-                let all_tracks = track_ops::get_tracks_from_artist(
-                    &conn,
-                    &artist.name,
-                    track_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_tracks) = all_tracks {
-                    result.extend(all_tracks);
-                }
+
+        let all_artists = match all_artists {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve artists: {err}");
+                return None;
+            }
+        };
+
+        for artist in all_artists {
+            let all_tracks = track_ops::get_tracks_from_artist(
+                &conn,
+                &artist.name,
+                track_ops::RowOrdering::IdAsc,
+            );
+            if let Ok(all_tracks) = all_tracks {
+                result.extend(all_tracks);
             }
         }
 
@@ -717,17 +734,24 @@ impl Model {
             &format!("%{val}%"),
             album_ops::RowOrdering::IdAsc,
         );
-        if let Ok(all_albums) = all_albums {
-            for album in all_albums {
-                let all_tracks = track_ops::get_tracks_from_album(
-                    &conn,
-                    &album.title,
-                    &album.artist_display,
-                    track_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_tracks) = all_tracks {
-                    result.extend(all_tracks);
-                }
+
+        let all_albums = match all_albums {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve albums: {err}");
+                return None;
+            }
+        };
+
+        for album in all_albums {
+            let all_tracks = track_ops::get_tracks_from_album(
+                &conn,
+                &album.title,
+                &album.artist_display,
+                track_ops::RowOrdering::IdAsc,
+            );
+            if let Ok(all_tracks) = all_tracks {
+                result.extend(all_tracks);
             }
         }
 
@@ -753,9 +777,16 @@ impl Model {
                 track_ops::RowOrdering::IdAsc,
             )
         };
-        if let Ok(all_tracks) = all_tracks {
-            result.extend(all_tracks);
-        }
+
+        let all_tracks = match all_tracks {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve tracks: {err}");
+                return None;
+            }
+        };
+
+        result.extend(all_tracks);
 
         if result.is_empty() {
             return None;
@@ -773,9 +804,16 @@ impl Model {
         let dir = Path::new(val);
         let all_tracks =
             track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
-        if let Ok(all_tracks) = all_tracks {
-            result.extend(all_tracks);
-        }
+
+        let all_tracks = match all_tracks {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve tracks: {err}");
+                return None;
+            }
+        };
+
+        result.extend(all_tracks);
 
         if result.is_empty() {
             return None;
