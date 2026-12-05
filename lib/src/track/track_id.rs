@@ -70,26 +70,56 @@ impl TrackId {
         }
     }
 
+    /// Check if the given path is valid for a Track ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the path does not have a filename component or if the file type is not supported.
+    pub fn check_path(path: &Path) -> Result<()> {
+        if path.file_name().is_none() {
+            bail!("Expected Path source to have a filename component");
+        }
+        if !filetype_supported(&path) {
+            bail!("Unsupported File type for path!");
+        }
+        Ok(())
+    }
+
+    /// Check if the given URL is valid for a Track ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the URL is not valid.
+    pub fn check_url(url: &str) -> Result<()> {
+        let _ = Url::parse(url).context("Expected URL to be valid")?;
+        Ok(())
+    }
+
+    /// Check if the given Podcast URL is valid for a Track ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the URL is not valid.
+    pub fn check_podcast_url(url: &str) -> Result<()> {
+        let _ = Url::parse(url).context("Expected Podcast URL to be valid")?;
+        Ok(())
+    }
+
     /// Try to parse a [`PlaylistTrackSource`] into a new instance, verifying the input is well-formed.
     pub fn from_track_source(source: PlaylistTrackSource) -> Result<Self> {
         match source {
             PlaylistTrackSource::Path(path) => {
                 let path = PathBuf::from(path);
-                if path.file_name().is_none() {
-                    bail!("Expected Path source to have a filename component");
-                }
-                if !filetype_supported(&path) {
-                    bail!("Unsupported File type for path!");
-                }
+                Self::check_path(&path)?;
 
                 Ok(Self::Track(path))
             }
             PlaylistTrackSource::Url(url) => {
-                let _ = Url::parse(&url).context("Expected Url source to be a valid url")?;
+                Self::check_url(&url)?;
                 Ok(Self::Radio(url))
             }
             PlaylistTrackSource::PodcastUrl(url) => {
-                let _ = Url::parse(&url).context("Expected Podcast source to be a valid url")?;
+                Self::check_podcast_url(&url)?;
                 Ok(Self::Podcast(url))
             }
         }
