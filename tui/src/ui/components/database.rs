@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::Result;
@@ -845,6 +846,8 @@ impl Model {
     pub fn database_add_all_results(&mut self) {
         let _ = self.umount_results_add_confirm_database();
         if !self.dw.search_results.is_empty() {
+            // make sure we only add each track once
+            let mut unique = HashSet::new();
             let mut tracks = Vec::new();
             // clone once instead every value in every iteration
             let search_results = self.dw.search_results.clone();
@@ -854,7 +857,11 @@ impl Model {
             trace!("Slow section start: database lookup");
             for result in search_results {
                 if let Some(res) = self.database_get_tracks_by_criteria(self.dw.criteria, &result) {
-                    tracks.extend(res);
+                    for track in res {
+                        if unique.insert(track.id) {
+                            tracks.push(track);
+                        }
+                    }
                 }
             }
 
