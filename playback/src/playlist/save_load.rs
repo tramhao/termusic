@@ -2,7 +2,7 @@ use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
 use std::{fs::File, io::BufReader};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use termusiclib::podcast::db::Database as DBPod;
 use termusiclib::track::MediaTypes;
 use termusiclib::track::Track;
@@ -41,9 +41,6 @@ pub fn load(from_path: &Path, db_pod: &DBPod) -> Result<(usize, Vec<Track>)> {
     }
 
     let mut playlist_items = Vec::new();
-    let podcasts = db_pod
-        .get_podcasts()
-        .context("failed to get podcasts from db.")?;
     for line in lines {
         let line = line?;
 
@@ -56,21 +53,14 @@ pub fn load(from_path: &Path, db_pod: &DBPod) -> Result<(usize, Vec<Track>)> {
         }
 
         if line.starts_with("http") {
-            let mut is_podcast = false;
-            'outer: for pod in &podcasts {
-                for ep in &pod.episodes {
-                    if ep.url == line.as_str() {
-                        is_podcast = true;
-                        let track = Track::from_podcast_episode(ep);
-                        playlist_items.push(track);
-                        break 'outer;
-                    }
-                }
-            }
-            if !is_podcast {
-                let track = Track::new_radio(&line);
+            if let Ok(ep) = db_pod.get_episode_by_url(&line) {
+                let track = Track::from_podcast_episode(&ep);
                 playlist_items.push(track);
+                continue;
             }
+
+            let track = Track::new_radio(&line);
+            playlist_items.push(track);
             continue;
         }
         if let Ok(track) = Track::read_track_from_path(&line) {
