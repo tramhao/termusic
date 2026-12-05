@@ -658,8 +658,8 @@ impl Model {
     }
 
     /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.
-    fn database_search_playlist(&mut self, val: &str) -> Option<Vec<TrackRead>> {
-        let path = Path::new(val);
+    fn database_search_playlist(&mut self, playlist_path: &str) -> Option<Vec<TrackRead>> {
+        let path = Path::new(playlist_path);
 
         let lines = match playlist_get_vec(path) {
             Ok(v) => v,
@@ -688,16 +688,12 @@ impl Model {
     }
 
     /// Assemble a list of tracks for the [`Artist`](SearchCriteria::Artist) search criteria.
-    fn database_search_artist(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+    fn database_search_artist(&mut self, artist: &str) -> Option<Vec<TrackRead>> {
         let mut result = Vec::new();
         let conn = self.db.get_connection();
-        let all_artists = artist_ops::get_all_artists_like(
-            &conn,
-            &format!("%{val}%"),
-            artist_ops::RowOrdering::IdAsc,
-        );
+        let artist = artist_ops::get_artist(&conn, artist);
 
-        let all_artists = match all_artists {
+        let artist = match artist {
             Ok(v) => v,
             Err(err) => {
                 warn!("Failed to retrieve artists: {err}");
@@ -705,15 +701,10 @@ impl Model {
             }
         };
 
-        for artist in all_artists {
-            let all_tracks = track_ops::get_tracks_from_artist(
-                &conn,
-                &artist.name,
-                track_ops::RowOrdering::IdAsc,
-            );
-            if let Ok(all_tracks) = all_tracks {
-                result.extend(all_tracks);
-            }
+        let all_tracks =
+            track_ops::get_tracks_from_artist(&conn, &artist.name, track_ops::RowOrdering::IdAsc);
+        if let Ok(all_tracks) = all_tracks {
+            result.extend(all_tracks);
         }
 
         if result.is_empty() {
@@ -726,14 +717,10 @@ impl Model {
     }
 
     /// Assemble a list of tracks for the [`Album`](SearchCriteria::Album) search criteria.
-    fn database_search_album(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+    fn database_search_album(&mut self, album: &str) -> Option<Vec<TrackRead>> {
         let mut result = Vec::new();
         let conn = self.db.get_connection();
-        let all_albums = album_ops::get_all_albums_like(
-            &conn,
-            &format!("%{val}%"),
-            album_ops::RowOrdering::IdAsc,
-        );
+        let all_albums = album_ops::get_albums_by_name(&conn, album, album_ops::RowOrdering::IdAsc);
 
         let all_albums = match all_albums {
             Ok(v) => v,
@@ -765,17 +752,13 @@ impl Model {
     }
 
     /// Assemble a list of tracks for the [`Genre`](SearchCriteria::Genre) search criteria.
-    fn database_search_genre(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+    fn database_search_genre(&mut self, genre: &str) -> Option<Vec<TrackRead>> {
         let mut result = Vec::new();
         let conn = self.db.get_connection();
-        let all_tracks = if val == "[unknown]" {
+        let all_tracks = if genre == "[unknown]" {
             track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
         } else {
-            track_ops::get_tracks_from_genre_like(
-                &conn,
-                &format!("%{val}%"),
-                track_ops::RowOrdering::IdAsc,
-            )
+            track_ops::get_tracks_from_genre(&conn, Some(genre), track_ops::RowOrdering::IdAsc)
         };
 
         let all_tracks = match all_tracks {
@@ -798,10 +781,10 @@ impl Model {
     }
 
     /// Assemble a list of tracks for the [`Directory`](SearchCriteria::Directory) search criteria.
-    fn database_search_directory(&mut self, val: &str) -> Option<Vec<TrackRead>> {
+    fn database_search_directory(&mut self, directory_path: &str) -> Option<Vec<TrackRead>> {
         let mut result = Vec::new();
         let conn = self.db.get_connection();
-        let dir = Path::new(val);
+        let dir = Path::new(directory_path);
         let all_tracks =
             track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
 
@@ -870,10 +853,8 @@ impl Model {
             // Currently at like 33 seconds; in that time the TUI is not responsive.
             trace!("Slow section start: database lookup");
             for result in search_results {
-                if let Some(mut res) =
-                    self.database_get_tracks_by_criteria(self.dw.criteria, &result)
-                {
-                    tracks.append(&mut res);
+                if let Some(res) = self.database_get_tracks_by_criteria(self.dw.criteria, &result) {
+                    tracks.extend(res);
                 }
             }
 
