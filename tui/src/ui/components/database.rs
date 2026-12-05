@@ -805,6 +805,10 @@ impl Model {
             let mut tracks = Vec::new();
             // clone once instead every value in every iteration
             let search_results = self.dw.search_results.clone();
+
+            // With a big library (~9k tracks) this section is pretty slow.
+            // Currently at like 33 seconds; in that time the TUI is not responsive.
+            trace!("Slow section start: database lookup");
             for result in search_results {
                 if let Some(mut res) =
                     self.database_get_tracks_by_criteria(self.dw.criteria, &result)
@@ -813,6 +817,7 @@ impl Model {
                 }
             }
 
+            trace!("Slow section stop: handing over tracks");
             self.playlist_add_all_from_db(&tracks);
         }
     }
