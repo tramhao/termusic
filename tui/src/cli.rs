@@ -142,6 +142,8 @@ pub enum PlaylistAction {
     },
     /// Cycle loop mode (list -> track -> one -> list).
     CycleLoop,
+    /// Get currently playing track
+    Current,
 }
 
 /// Sort criterion for playlist sorting.

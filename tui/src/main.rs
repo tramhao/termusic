@@ -642,6 +642,12 @@ async fn execute_playlist_action(
             let mode = queue_client.cycle_loop().await?;
             println!("Loop: {}", mode.display_text());
         }
+        cli::PlaylistAction::Current => {
+            let pl = queue_client.get_playlist().await?;
+            let id = pl.current_track_index;
+            let current = pl.tracks.get(id as usize).unwrap();
+            println!("Current: {current:?}");
+        }
     }
 
     Ok(())
