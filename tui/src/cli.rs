@@ -103,6 +103,8 @@ pub enum Action {
     SeekForward,
     /// Seek backward
     SeekBackward,
+    /// Get current progress state
+    Progress,
     /// Quit the server
     Quit,
 }
@@ -140,6 +142,8 @@ pub enum PlaylistAction {
     },
     /// Cycle loop mode (list -> track -> one -> list).
     CycleLoop,
+    /// Get currently playing track
+    Current,
 }
 
 /// Sort criterion for playlist sorting.

@@ -85,6 +85,7 @@ message PlayerTime {
 
 message GetProgressResponse {
   PlayerTime progress = 1;
+  string current_track_title = 2;
   uint64 current_track_index = 3;
   uint32 status = 4;
   // actually a u16, but protobuf does not support types lower than 32 bits
