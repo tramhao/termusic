@@ -83,7 +83,7 @@ pub fn get_all_artists_like(
         ",
         order.as_sql()
     };
-    let mut stmt = conn.prepare(&stmt)?;
+    let mut stmt = conn.prepare_cached(&stmt)?;
 
     let result: Vec<ArtistRead> = stmt
         .query_map(named_params! {":like": like}, |row| {
