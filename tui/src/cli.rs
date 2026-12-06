@@ -103,6 +103,8 @@ pub enum Action {
     SeekForward,
     /// Seek backward
     SeekBackward,
+    /// Get current progress state
+    Progress,
     /// Quit the server
     Quit,
 }

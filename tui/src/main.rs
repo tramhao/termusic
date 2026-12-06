@@ -716,6 +716,10 @@ async fn execute_media_control(action: Action, config: &CombinedSettings) -> Res
             player_client.seek_backward().await?;
             println!("Seeked backward");
         }
+        Action::Progress => {
+            let progress = player_client.get_progress().await?;
+            println!("{progress:?}");
+        }
         Action::Quit => {
             server_client.quit_server().await?;
             println!("Quit server");
