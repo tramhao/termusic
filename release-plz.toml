@@ -1,5 +1,5 @@
 [workspace]
-changelog_update = true
+changelog_update = false # Disable globally, as otherwise a changelog gets made for each package; later overwritten for only one package
 changelog_path = "./CHANGELOG.md"
 dependencies_update = false
 # create GitHub/Gitea releases
@@ -52,7 +52,7 @@ commit_preprocessors = [
 ]
 # A Tera template to be rendered as the changelog's header.
 # See https://keats.github.io/tera/docs/#introduction
-header = "# Changelog\n"
+header = "# Changelog\n\n"
 # A Tera template to be rendered for each release in the changelog.
 # See https://keats.github.io/tera/docs/#introduction
 body = """
@@ -115,3 +115,8 @@ body = """
 """
 # Remove leading and trailing whitespaces from the changelog's body.
 trim = true
+
+[[package]]
+name = "termusic"
+changelog_include = ["termusic-lib", "termusic-playback", "termusic-server"] # Needs to be set, as otherwise the changelog will only get generated if package "termusic" had changes
+changelog_update = true # Only enable one package to generate the changelog, as everything gets released together and is interdependent
