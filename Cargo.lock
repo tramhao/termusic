@@ -5330,7 +5330,7 @@ checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 
 [[package]]
 name = "termusic"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "alphanumeric-sort",
  "anyhow",
@@ -5384,7 +5384,7 @@ dependencies = [
 
 [[package]]
 name = "termusic-lib"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "ahash",
  "anyhow",
@@ -5441,7 +5441,7 @@ dependencies = [
 
 [[package]]
 name = "termusic-playback"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "alphanumeric-sort",
  "anyhow",
@@ -5475,7 +5475,7 @@ dependencies = [
 
 [[package]]
 name = "termusic-server"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "clap",
