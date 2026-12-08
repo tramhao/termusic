@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::Result;
@@ -657,142 +658,177 @@ impl Model {
         vec
     }
 
+    /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.
+    fn database_search_playlist(&mut self, playlist_path: &str) -> Option<Vec<TrackRead>> {
+        let path = Path::new(playlist_path);
+
+        let lines = match playlist_get_vec(path) {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve playlist: {err}");
+                return None;
+            }
+        };
+
+        let mut result = Vec::with_capacity(lines.len());
+        let conn = self.db.get_connection();
+        for item in lines {
+            let path = Path::new(&item);
+            // TODO: do we really need to lookup each value in a playlist in the database first?
+            let track = track_ops::get_track_from_path(&conn, path);
+            if let Ok(i) = track {
+                result.push(i);
+            }
+        }
+
+        if result.is_empty() {
+            return None;
+        }
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Artist`](SearchCriteria::Artist) search criteria.
+    fn database_search_artist(&mut self, artist: &str) -> Option<Vec<TrackRead>> {
+        let conn = self.db.get_connection();
+        let artist = artist_ops::get_artist(&conn, artist);
+
+        let artist = match artist {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve artists: {err}");
+                return None;
+            }
+        };
+
+        let Ok(mut result) =
+            track_ops::get_tracks_from_artist(&conn, &artist.name, track_ops::RowOrdering::IdAsc)
+        else {
+            return None;
+        };
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Album`](SearchCriteria::Album) search criteria.
+    fn database_search_album(&mut self, album: &str) -> Option<Vec<TrackRead>> {
+        let mut result = Vec::new();
+        let conn = self.db.get_connection();
+        let all_albums = album_ops::get_albums_by_name(&conn, album, album_ops::RowOrdering::IdAsc);
+
+        let all_albums = match all_albums {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve albums: {err}");
+                return None;
+            }
+        };
+
+        for album in all_albums {
+            let all_tracks = track_ops::get_tracks_from_album(
+                &conn,
+                &album.title,
+                &album.artist_display,
+                track_ops::RowOrdering::IdAsc,
+            );
+            if let Ok(all_tracks) = all_tracks {
+                result.extend(all_tracks);
+            }
+        }
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Genre`](SearchCriteria::Genre) search criteria.
+    fn database_search_genre(&mut self, genre: &str) -> Option<Vec<TrackRead>> {
+        let conn = self.db.get_connection();
+        let all_tracks = if genre == "[unknown]" {
+            track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
+        } else {
+            track_ops::get_tracks_from_genre(&conn, Some(genre), track_ops::RowOrdering::IdAsc)
+        };
+
+        let mut result = match all_tracks {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve tracks: {err}");
+                return None;
+            }
+        };
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
+    /// Assemble a list of tracks for the [`Directory`](SearchCriteria::Directory) search criteria.
+    fn database_search_directory(&mut self, directory_path: &str) -> Option<Vec<TrackRead>> {
+        let conn = self.db.get_connection();
+        let dir = Path::new(directory_path);
+        let all_tracks =
+            track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
+
+        let mut result = match all_tracks {
+            Ok(v) => v,
+            Err(err) => {
+                warn!("Failed to retrieve tracks: {err}");
+                return None;
+            }
+        };
+
+        if result.is_empty() {
+            return None;
+        }
+
+        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
+
+        Some(result)
+    }
+
     /// Find all tracks for the given [`criteria`](SearchCriteria) which matches `val`.
     ///
     /// Or for the [`Playlist`](SearchCriteria::Playlist) case, `val` is the path of the playlist.
-    #[expect(clippy::too_many_lines)]
+    ///
+    /// Returns [`None`] if no tracks match the given criteria or an error occurs during retrieval.
     pub fn database_get_tracks_by_criteria(
         &mut self,
         criteria: SearchCriteria,
         val: &str,
     ) -> Option<Vec<TrackRead>> {
         match criteria {
-            SearchCriteria::Playlist => {
-                let path = Path::new(val);
-                if let Ok(vec) = playlist_get_vec(path) {
-                    let mut vec_db = Vec::with_capacity(vec.len());
-                    let conn = self.db.get_connection();
-                    for item in vec {
-                        let path = Path::new(&item);
-                        // TODO: do we really need to lookup each value in a playlist in the database first?
-                        let track = track_ops::get_track_from_path(&conn, path);
-                        if let Ok(i) = track {
-                            vec_db.push(i);
-                        }
-                    }
-                    return Some(vec_db);
-                }
-            }
-            SearchCriteria::Artist => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let all_artists = artist_ops::get_all_artists_like(
-                    &conn,
-                    &format!("%{val}%"),
-                    artist_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_artists) = all_artists {
-                    for artist in all_artists {
-                        let all_tracks = track_ops::get_tracks_from_artist(
-                            &conn,
-                            &artist.name,
-                            track_ops::RowOrdering::IdAsc,
-                        );
-                        if let Ok(all_tracks) = all_tracks {
-                            result.extend(all_tracks);
-                        }
-                    }
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
-            SearchCriteria::Album => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let all_albums = album_ops::get_all_albums_like(
-                    &conn,
-                    &format!("%{val}%"),
-                    album_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_albums) = all_albums {
-                    for album in all_albums {
-                        let all_tracks = track_ops::get_tracks_from_album(
-                            &conn,
-                            &album.title,
-                            &album.artist_display,
-                            track_ops::RowOrdering::IdAsc,
-                        );
-                        if let Ok(all_tracks) = all_tracks {
-                            result.extend(all_tracks);
-                        }
-                    }
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
-            SearchCriteria::Genre => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let all_tracks = if val == "[unknown]" {
-                    track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
-                } else {
-                    track_ops::get_tracks_from_genre_like(
-                        &conn,
-                        &format!("%{val}%"),
-                        track_ops::RowOrdering::IdAsc,
-                    )
-                };
-                if let Ok(all_tracks) = all_tracks {
-                    result.extend(all_tracks);
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
-            SearchCriteria::Directory => {
-                let mut result = Vec::new();
-                let conn = self.db.get_connection();
-                let dir = Path::new(val);
-                let all_tracks =
-                    track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
-                if let Ok(all_tracks) = all_tracks {
-                    result.extend(all_tracks);
-                }
-
-                result.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf())
-                });
-
-                return Some(result);
-            }
+            SearchCriteria::Playlist => self.database_search_playlist(val),
+            SearchCriteria::Artist => self.database_search_artist(val),
+            SearchCriteria::Album => self.database_search_album(val),
+            SearchCriteria::Genre => self.database_search_genre(val),
+            SearchCriteria::Directory => self.database_search_directory(val),
         }
-
-        None
     }
 
     /// Update view `Tracks` by populating it with items from the selected `Result`(view) index.
     pub fn database_update_search_tracks(&mut self, index: usize) {
-        self.dw.search_tracks.clear();
         let Some(at_index) = self.dw.search_results.get(index).cloned() else {
             return;
         };
 
-        let Some(result) = self.database_get_tracks_by_criteria(self.dw.criteria, &at_index) else {
-            return;
-        };
-
-        self.dw.search_tracks = result;
+        self.dw.search_tracks = self
+            .database_get_tracks_by_criteria(self.dw.criteria, &at_index)
+            .unwrap_or_default();
 
         self.database_sync_tracks_results();
         self.app.active(&Id::DBListSearchTracks).ok();
@@ -802,17 +838,26 @@ impl Model {
     pub fn database_add_all_results(&mut self) {
         let _ = self.umount_results_add_confirm_database();
         if !self.dw.search_results.is_empty() {
+            // make sure we only add each track once
+            let mut unique = HashSet::new();
             let mut tracks = Vec::new();
             // clone once instead every value in every iteration
             let search_results = self.dw.search_results.clone();
+
+            // With a big library (~9k tracks) this section is pretty slow.
+            // Currently at about 20 seconds; in that time the TUI is not responsive.
+            trace!("Slow section start: database lookup");
             for result in search_results {
-                if let Some(mut res) =
-                    self.database_get_tracks_by_criteria(self.dw.criteria, &result)
-                {
-                    tracks.append(&mut res);
+                if let Some(res) = self.database_get_tracks_by_criteria(self.dw.criteria, &result) {
+                    for track in res {
+                        if unique.insert(track.id) {
+                            tracks.push(track);
+                        }
+                    }
                 }
             }
 
+            trace!("Slow section stop: handing over tracks");
             self.playlist_add_all_from_db(&tracks);
         }
     }

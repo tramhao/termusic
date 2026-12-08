@@ -105,6 +105,41 @@ pub fn get_all_albums_like(
     Ok(result)
 }
 
+/// Get all albums matching a title.
+///
+/// # Panics
+///
+/// If the database schema does not match what is expected.
+pub fn get_albums_by_name(
+    conn: &Connection,
+    album: &str,
+    order: RowOrdering,
+) -> Result<Vec<AlbumRead>> {
+    if album.trim().is_empty() {
+        bail!("Given album is empty!");
+    }
+
+    let stmt = formatdoc! {"
+        SELECT albums.id as album_id, albums.title, albums.artist_display
+        FROM albums
+        WHERE albums.title=:album_name
+        ORDER BY {};
+        ",
+        order.as_sql()
+    };
+    let mut stmt = conn.prepare_cached(&stmt)?;
+
+    let result: Vec<AlbumRead> = stmt
+        .query_map(named_params! {":album_name": album}, |row| {
+            let album_read = common_row_to_album(conn, row);
+
+            Ok(album_read)
+        })?
+        .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+
+    Ok(result)
+}
+
 /// Get all the artists for a given album.
 ///
 /// # Panics
@@ -232,8 +267,8 @@ mod tests {
             album_ops::{
                 AlbumRead, RowOrdering, album_exists, count_all_albums,
                 count_all_albums_artist_mapping, delete_albums_artist_mapping_for,
-                delete_all_unreferenced_albums, get_all_albums, get_all_albums_like,
-                get_all_artists_for_album,
+                delete_all_unreferenced_albums, get_albums_by_name, get_all_albums,
+                get_all_albums_like, get_all_artists_for_album,
             },
             artist_insert::ArtistInsertable,
             artist_ops::ArtistRead,
@@ -334,6 +369,41 @@ mod tests {
 
         let all_albums =
             get_all_albums_like(&db.get_connection(), "%albuma%", RowOrdering::IdAsc).unwrap();
+
+        assert_eq!(
+            all_albums,
+            &[AlbumRead {
+                id: 1,
+                title: "AlbumA".to_string(),
+                artist_display: "ArtistA".to_string(),
+                artists: vec![ArtistRead {
+                    id: 1,
+                    name: "ArtistA".to_string()
+                }]
+            },]
+        );
+    }
+
+    #[test]
+    fn all_albums_by_name() {
+        let db = gen_database();
+
+        let album = AlbumInsertable {
+            title: "AlbumA",
+            artist_display: "ArtistA",
+            artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
+        };
+        let _album_id = album.try_insert_or_update(&db.get_connection()).unwrap();
+
+        let album = AlbumInsertable {
+            title: "AlbumB",
+            artist_display: "ArtistB",
+            artists: vec![Either::Left(ArtistInsertable { artist: "ArtistB" }.into())],
+        };
+        let _album_id = album.try_insert_or_update(&db.get_connection()).unwrap();
+
+        let all_albums =
+            get_albums_by_name(&db.get_connection(), "AlbumA", RowOrdering::IdAsc).unwrap();
 
         assert_eq!(
             all_albums,
