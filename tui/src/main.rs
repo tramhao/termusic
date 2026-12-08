@@ -642,6 +642,12 @@ async fn execute_playlist_action(
             let mode = queue_client.cycle_loop().await?;
             println!("Loop: {}", mode.display_text());
         }
+        cli::PlaylistAction::Current => {
+            let pl = queue_client.get_playlist().await?;
+            let id = pl.current_track_index;
+            let current = pl.tracks.get(id as usize).unwrap();
+            println!("Current: {current:?}");
+        }
     }
 
     Ok(())
@@ -715,6 +721,10 @@ async fn execute_media_control(action: Action, config: &CombinedSettings) -> Res
         Action::SeekBackward => {
             player_client.seek_backward().await?;
             println!("Seeked backward");
+        }
+        Action::Progress => {
+            let progress = player_client.get_progress().await?;
+            println!("{progress:?}");
         }
         Action::Quit => {
             server_client.quit_server().await?;
