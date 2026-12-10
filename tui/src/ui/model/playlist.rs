@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -12,16 +13,18 @@ use tokio::sync::mpsc::error::SendError;
 
 use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
 use crate::ui::track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN};
-use crate::ui::track_id::TUITrackId;
+use termusiclib::track::TrackId;
 
 /// A Playlist with all the tracks and options
 #[derive(Debug, Clone)]
 pub struct TUIPlaylist {
-    tracks: Vec<TUITrackId>,
+    tracks: Vec<TrackId>,
     /// Index into `tracks`, if set
     current_track_idx: Option<usize>,
-    last_cache_idx: Option<usize>,
     loop_mode: LoopMode,
+
+    /// The last window requested for predictive caching, not a guarantee of loaded tracks.
+    last_requested_range: Option<Range<usize>>,
 
     cache_tx: TrackLoadActorSender,
 }
@@ -31,7 +34,7 @@ impl TUIPlaylist {
         Self {
             tracks: Vec::new(),
             current_track_idx: None,
-            last_cache_idx: None,
+            last_requested_range: None,
             loop_mode: LoopMode::default(),
             cache_tx: tx,
         }
@@ -48,7 +51,7 @@ impl TUIPlaylist {
     }
 
     #[must_use]
-    pub fn tracks(&self) -> &[TUITrackId] {
+    pub fn tracks(&self) -> &[TrackId] {
         &self.tracks
     }
 
@@ -56,11 +59,14 @@ impl TUIPlaylist {
     pub fn clear(&mut self) {
         self.tracks.clear();
         self.current_track_idx.take();
-        self.last_cache_idx.take();
+        self.last_requested_range.take();
     }
 
     /// Set a specific [`LoopMode`].
     pub fn set_loop_mode(&mut self, new_mode: LoopMode) {
+        if self.loop_mode != new_mode {
+            self.last_requested_range.take();
+        }
         self.loop_mode = new_mode;
     }
 
@@ -91,6 +97,7 @@ impl TUIPlaylist {
 
         self.tracks.swap(index_a, index_b);
 
+        self.last_requested_range.take();
         self.check_enough_cached();
 
         Ok(())
@@ -118,6 +125,7 @@ impl TUIPlaylist {
             self.current_track_idx = Some(old_current_idx.saturating_sub(1));
         }
 
+        self.last_requested_range.take();
         self.check_enough_cached();
 
         Ok(())
@@ -153,20 +161,23 @@ impl TUIPlaylist {
         if at_index >= self.len() {
             // insert tracks at the end
             for track_location in tracks.tracks {
-                let id = TUITrackId::from_track_source(track_location)?;
+                let id = TrackId::from_track_source(track_location)?;
 
                 self.tracks.push(id);
             }
 
+            self.check_enough_cached();
             return Ok(());
         }
         // insert tracks at position
         for (at_index, track_location) in (at_index..).zip(tracks.tracks) {
-            let id = TUITrackId::from_track_source(track_location)?;
+            let id = TrackId::from_track_source(track_location)?;
 
             self.tracks.insert(at_index, id);
         }
 
+        self.last_requested_range.take();
+        self.check_enough_cached();
         Ok(())
     }
 
@@ -193,17 +204,18 @@ impl TUIPlaylist {
     }
 
     /// Get the current track in the playlist, if there is one.
-    pub fn current_track(&self) -> Option<&TUITrackId> {
+    pub fn current_track(&self) -> Option<&TrackId> {
         let idx = self.current_track_idx?;
 
         self.tracks.get(idx)
     }
 
     /// Completely overwrite the tracks in this playlist.
-    pub fn set_tracks(&mut self, tracks: Vec<TUITrackId>) {
+    pub fn set_tracks(&mut self, tracks: Vec<TrackId>) {
         self.tracks = tracks;
         // remove the current index, as it is unknown if the data is the same
         self.current_track_idx.take();
+        self.last_requested_range.take();
     }
 
     // TODO: move "save_m3u" to server-side
@@ -232,7 +244,7 @@ impl TUIPlaylist {
         let mut m3u = String::from("#EXTM3U\n");
         for id in &self.tracks {
             let file = match id {
-                TUITrackId::Track(track_data) => {
+                TrackId::Track(track_data) => {
                     let path_relative = diff_paths(track_data, parent_folder);
 
                     path_relative.map_or_else(
@@ -240,8 +252,8 @@ impl TUIPlaylist {
                         |v| v.to_string_lossy().to_string().into(),
                     )
                 }
-                TUITrackId::Radio(radio_track_data) => radio_track_data.into(),
-                TUITrackId::Podcast(podcast_track_data) => podcast_track_data.into(),
+                TrackId::Radio(radio_track_data) => radio_track_data.into(),
+                TrackId::Podcast(podcast_track_data) => podcast_track_data.into(),
             };
 
             let _ = writeln!(m3u, "{file}");
@@ -256,12 +268,12 @@ impl TUIPlaylist {
     /// if they dont match
     pub fn check_same_source(
         info: &PlaylistTrackSource,
-        track_inner: &TUITrackId,
+        track_inner: &TrackId,
         at_index: usize,
     ) -> Result<()> {
         // Error style: "Error; expected INFO_TYPE; found PLAYLIST_TYPE"
         match (info, track_inner) {
-            (PlaylistTrackSource::Path(file_url), TUITrackId::Track(id)) => {
+            (PlaylistTrackSource::Path(file_url), TrackId::Track(id)) => {
                 if Path::new(&file_url) != id {
                     bail!(
                         "Path mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{}\"",
@@ -269,8 +281,8 @@ impl TUIPlaylist {
                     );
                 }
             }
-            (PlaylistTrackSource::Url(file_url), TUITrackId::Radio(id))
-            | (PlaylistTrackSource::PodcastUrl(file_url), TUITrackId::Podcast(id)) => {
+            (PlaylistTrackSource::Url(file_url), TrackId::Radio(id))
+            | (PlaylistTrackSource::PodcastUrl(file_url), TrackId::Podcast(id)) => {
                 if file_url != id {
                     bail!(
                         "URI mismatch, expected \"{file_url}\" at \"{at_index}\", found \"{id}\"",
@@ -288,7 +300,7 @@ impl TUIPlaylist {
     }
 
     /// Check if enough pinned entries are cached, if not, cache more.
-    fn check_enough_cached(&self) {
+    fn check_enough_cached(&mut self) {
         let Some(current_idx) = self.current_track_index() else {
             return;
         };
@@ -297,30 +309,26 @@ impl TUIPlaylist {
             return;
         }
 
-        let range = if self.last_cache_idx.is_none() {
-            let until = (current_idx + PINNED_TRACKS_LOAD.get()).min(self.tracks.len());
-            current_idx..until
-        } else if let Some(last_idx) = self.last_cache_idx.as_ref() {
-            let max = last_idx.max(&current_idx);
-            let min = last_idx.min(&current_idx);
+        // NOTE: this function currently only handles predictive FORWARD playing, as we dont have a reversed direction yet.
 
-            if max - min > PINNED_TRACKS_MIN.get() {
-                if *max == current_idx {
-                    // direction is increasing
-                    current_idx..(current_idx + PINNED_TRACKS_LOAD.get()).min(self.tracks.len())
-                } else {
-                    // direction is decreasing
-                    current_idx - PINNED_TRACKS_LOAD.get()..current_idx
-                }
-            } else {
-                return;
-            }
-        } else {
+        // If we already requested a range previously, check if the current index is within that range and still has PINNED_TRACKS_MIN tracks ahead.
+        if let Some(range) = &self.last_requested_range
+            && range.contains(&current_idx)
+            && (range.end == self.tracks.len()
+                || range.end - current_idx >= PINNED_TRACKS_MIN.get())
+        {
             return;
-        };
+        }
 
-        let tracks = HashSet::from_iter(self.tracks[range].iter().map(Clone::clone));
-        let _ = self.cache_tx.send(TMPTrackLoadMsg::PinnedVec(tracks));
+        let end = current_idx
+            .saturating_add(PINNED_TRACKS_LOAD.get())
+            .min(self.tracks.len());
+        let range = current_idx..end;
+        let tracks = HashSet::from_iter(self.tracks[range.clone()].iter().cloned());
+        match self.request_data(TMPTrackLoadMsg::PinnedVec(tracks)) {
+            Ok(()) => self.last_requested_range = Some(range),
+            Err(err) => error!("Failed to request pinned tracks: {err}"),
+        }
     }
 
     /// Send the given message to the Track loader.
@@ -328,5 +336,175 @@ impl TUIPlaylist {
     /// This function is meant to be temorary until the track loader is integrated via protobuf.
     pub fn request_data(&self, msg: TMPTrackLoadMsg) -> Result<(), SendError<TMPTrackLoadMsg>> {
         self.cache_tx.send(msg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    mod cache {
+        use std::ops::Range;
+        use std::{collections::HashSet, path::PathBuf};
+
+        use tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
+
+        use super::super::TUIPlaylist;
+        use crate::ui::model::TMPTrackLoadMsg;
+        use crate::ui::track_cache::PINNED_TRACKS_LOAD;
+        use termusiclib::config::v2::server::LoopMode;
+        use termusiclib::player::playlist_helpers::{PlaylistAddTrack, PlaylistTrackSource};
+        use termusiclib::track::TrackId;
+
+        /// Create the common data for the playlist tests.
+        ///
+        /// Returns a tuple containing the playlist and the receiver for track load messages.
+        fn create_fixture(
+            tracks: Range<usize>,
+        ) -> (
+            TUIPlaylist,
+            tokio::sync::mpsc::UnboundedReceiver<TMPTrackLoadMsg>,
+        ) {
+            let (tx, rx) = unbounded_channel();
+            let mut playlist = TUIPlaylist::new(tx);
+
+            let tracks: Vec<_> = tracks
+                .map(|index| TrackId::Track(PathBuf::from(format!("/{index}.mp3"))))
+                .collect();
+
+            playlist.set_tracks(tracks);
+
+            (playlist, rx)
+        }
+
+        /// Create the expected set of tracks for the given range.
+        fn create_expected(expected: Range<usize>, tracks: &[TrackId]) -> HashSet<TrackId> {
+            // Just a sanity check for developing
+            assert!(expected.end <= tracks.len());
+
+            HashSet::from_iter(tracks[expected].iter().cloned())
+        }
+
+        #[test]
+        fn cache_with_more_than_min_pinned_tracks() {
+            let (mut playlist, mut rx) = create_fixture(0..12);
+            playlist.set_current_track_index(1).unwrap();
+
+            let expected = create_expected(1..11, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+
+            playlist.set_current_track_index(2).unwrap();
+
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+
+            playlist.set_current_track_index(3).unwrap();
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+
+            playlist.set_current_track_index(6).unwrap();
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+
+            playlist.set_current_track_index(7).unwrap();
+
+            let expected = create_expected(7..12, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+
+            playlist.set_current_track_index(11).unwrap();
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+        }
+
+        #[test]
+        fn backward_jump_requests_a_forward_window() {
+            let (mut playlist, mut rx) = create_fixture(0..25);
+            playlist.set_current_track_index(12).unwrap();
+            rx.try_recv().unwrap();
+
+            playlist.set_current_track_index(11).unwrap();
+            let expected = create_expected(11..21, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+
+            playlist.set_current_track_index(12).unwrap();
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+
+            playlist.set_current_track_index(0).unwrap();
+            let expected = create_expected(0..10, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+        }
+
+        #[test]
+        fn refreshes_after_playlist_edits() {
+            let (mut playlist, mut rx) = create_fixture(0..12);
+            playlist.set_current_track_index(1).unwrap();
+            rx.try_recv().unwrap();
+
+            playlist.swap(2, 11).unwrap();
+            let expected = create_expected(1..11, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+
+            playlist.remove_simple(2).unwrap();
+            let expected = create_expected(1..11, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+
+            playlist
+                .add_tracks(PlaylistAddTrack::new_single(
+                    2,
+                    PlaylistTrackSource::Path("/added.mp3".to_owned()),
+                ))
+                .unwrap();
+            let expected = create_expected(1..11, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+        }
+
+        #[test]
+        fn random_mode_does_not_predict_and_mode_change_resets_window() {
+            let (mut playlist, mut rx) = create_fixture(0..12);
+            playlist.set_current_track_index(1).unwrap();
+            rx.try_recv().unwrap();
+
+            playlist.set_loop_mode(LoopMode::Random);
+            playlist.set_current_track_index(2).unwrap();
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+
+            playlist.set_loop_mode(LoopMode::Playlist);
+            playlist.set_current_track_index(2).unwrap();
+            let expected = create_expected(2..12, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+        }
+
+        #[test]
+        fn wraparound_requests_a_forward_window() {
+            let (mut playlist, mut rx) = create_fixture(0..12);
+            playlist.set_loop_mode(LoopMode::Playlist);
+            playlist.set_current_track_index(11).unwrap();
+            rx.try_recv().unwrap();
+
+            playlist.set_current_track_index(0).unwrap();
+            let expected = create_expected(0..10, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+
+            playlist.set_current_track_index(11).unwrap();
+            let expected = create_expected(11..12, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+        }
+
+        #[test]
+        fn short_playlist_does_not_repeatedly_request_the_same_window() {
+            let (mut playlist, mut rx) = create_fixture(0..3);
+            playlist.set_current_track_index(0).unwrap();
+            rx.try_recv().unwrap();
+
+            playlist.set_current_track_index(1).unwrap();
+            playlist.set_current_track_index(2).unwrap();
+            assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+        }
+
+        #[test]
+        fn jumping_outside_the_window_requests_a_new_one() {
+            let load_by = PINNED_TRACKS_LOAD.get() + 5;
+            let (mut playlist, mut rx) = create_fixture(0..load_by + 5);
+            playlist.set_current_track_index(1).unwrap();
+            rx.try_recv().unwrap();
+
+            playlist.set_current_track_index(load_by).unwrap();
+            let expected = create_expected(load_by..load_by + 5, playlist.tracks());
+            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+        }
     }
 }

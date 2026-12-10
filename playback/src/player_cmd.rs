@@ -1,9 +1,14 @@
-use termusiclib::player::{
-    ChangeLoopMode, ChangeSpeed, ChangeVolume, SeekReq,
-    playlist_helpers::{
-        PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
+use std::sync::Arc;
+
+use termusiclib::{
+    player::{
+        ChangeLoopMode, ChangeSpeed, ChangeVolume, SeekReq,
+        playlist_helpers::{
+            PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
+        },
+        protobuf::queue::{SortCriterion, SortDirection},
     },
-    protobuf::queue::{SortCriterion, SortDirection},
+    track::Track,
 };
 use tokio::sync::{
     mpsc::{UnboundedReceiver, UnboundedSender, error::SendError},
@@ -95,6 +100,9 @@ pub enum PlayerCmd {
     // Internal only
     /// Update information on a interval.
     Tick,
+    /// Notification from the loader that a track became ready.
+    /// Used for updating the currently playing track's information.
+    TrackDataReady(Arc<Track>),
 
     // Mainly called from outside sources (client, mpris)
     /// Change the loop mode to the one specified.
