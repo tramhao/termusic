@@ -480,29 +480,6 @@ impl Playlist {
         m3u
     }
 
-    /// Add many Paths/Urls to the playlist.
-    ///
-    /// # Errors
-    /// - When invalid inputs are given
-    /// - When the file(s) cannot be read correctly
-    // TODO: this function is unused, maybe cull it?
-    pub fn add_playlist<T: AsRef<str>>(&mut self, vec: &[T]) -> Result<(), PlaylistAddErrorVec> {
-        let mut errors = PlaylistAddErrorVec::default();
-        for item in vec {
-            // TODO: actually make use of PlaylistAddTrackInfo::tracks being a vec, instead of always sending only one per event
-            let Err(err) = self.add_track(item) else {
-                continue;
-            };
-            errors.push(err);
-        }
-
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
-        Ok(())
-    }
-
     /// Add a single Path/Url to the playlist
     ///
     /// # Errors
