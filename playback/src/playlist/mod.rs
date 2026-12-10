@@ -480,23 +480,27 @@ impl Playlist {
         m3u
     }
 
-    /// Add tracks for testing.
-    /// This means those Tracks may or may not exist on the file system or in the database.
+    /// Add a track for testing purposes.
     ///
-    /// Also does not send any event.
+    /// This function directly adds the track and skips any validation or event sending.
+    ///
+    /// Only available for `cfg(test)`.
     #[cfg(test)]
     fn add_track_test(&mut self, track: TrackId) {
         self.tracks.push(track);
         self.is_modified = true;
     }
 
-    /// Add Paths / Urls from the music service
+    /// Add Track source(s) to the playlist.
+    ///
+    /// Commonly directly from the Playlist Service, but is also the function used from other sources.
     ///
     /// # Errors
     ///
-    /// On error on a specific track, the error will be collected and the remaining tracks will be tried to be added.
+    /// Individual Track errors will be collected and returned as part of the error collection.
+    /// If a track fails to be added, it will not prevent the remaining tracks from being processed.
     ///
-    /// - if adding a track results in a error (path not found, unsupported file types, not enough permissions, etc)
+    /// The only case to actually error is if the source is invalid and cannot be converted to a `TrackId`.
     ///
     /// # Panics
     ///
