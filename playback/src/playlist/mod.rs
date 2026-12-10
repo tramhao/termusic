@@ -27,7 +27,7 @@ use termusiclib::player::playlist_helpers::{PlaylistAddTrack, PlaylistRemoveTrac
 use termusiclib::player::protobuf;
 use termusiclib::player::protobuf::queue::{PlaylistState, SortCriterion, SortDirection};
 use termusiclib::player::{PlaylistAddTrackInfo, PlaylistRemoveTrackInfo};
-use termusiclib::podcast::{db::Database as DBPod, episode::Episode};
+use termusiclib::podcast::db::Database as DBPod;
 use termusiclib::track::TrackId;
 use termusiclib::utils::{get_app_config_path, get_parent_folder};
 
@@ -480,27 +480,6 @@ impl Playlist {
         m3u
     }
 
-    /// Add a podcast episode to the playlist.
-    ///
-    /// # Panics
-    ///
-    /// This should never happen as a podcast url has already been a string, so conversion should not fail
-    pub fn add_episode(&mut self, ep: &Episode) {
-        let source = PlaylistTrackSource::PodcastUrl(ep.url.clone());
-        let track = TrackId::from_track_source(source.clone()).expect("Convertion failed!");
-
-        self.send_stream_ev_pl(UpdatePlaylistEvents::PlaylistAddTrack(
-            PlaylistAddTrackInfo {
-                at_index: u64::try_from(self.tracks.len()).unwrap(),
-                // Note: Safe unwrap, as a podcast uri is always a uri, not a path (which has been a string before)
-                tracks: vec![source],
-            },
-        ));
-
-        self.tracks.push(track);
-        self.is_modified = true;
-    }
-
     /// Add many Paths/Urls to the playlist.
     ///
     /// # Errors
@@ -734,6 +713,7 @@ impl Playlist {
     /// # Panics
     ///
     /// if usize cannot be converted to u64
+    // TODO: this function is unused, cull it?
     pub fn remove(&mut self, index: usize) {
         let Some(track) = self.tracks.get(index) else {
             error!("Index {index} out of bound {}", self.tracks.len());
