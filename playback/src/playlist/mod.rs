@@ -480,40 +480,6 @@ impl Playlist {
         m3u
     }
 
-    /// Add a single Path/Url to the playlist
-    ///
-    /// # Errors
-    /// - When invalid inputs are given (non-existing path, unsupported file types, etc)
-    ///
-    /// # Panics
-    ///
-    /// If `usize` cannot be converted to `u64`
-    pub fn add_track<T: AsRef<str>>(&mut self, track: &T) -> Result<(), PlaylistAddError> {
-        let track_str = track.as_ref();
-        if track_str.starts_with("http") {
-            let track = TrackId::from_track_source(PlaylistTrackSource::Url(track_str.to_string()))
-                .expect("Convertion failed!");
-            self.tracks.push(track);
-            self.is_modified = true;
-            return Ok(());
-        }
-
-        let source = PlaylistTrackSource::Path(track_str.to_string());
-        let track = TrackId::from_track_source(source.clone()).expect("Convertion failed!");
-
-        self.send_stream_ev_pl(UpdatePlaylistEvents::PlaylistAddTrack(
-            PlaylistAddTrackInfo {
-                at_index: u64::try_from(self.tracks.len()).unwrap(),
-                tracks: vec![source],
-            },
-        ));
-
-        self.tracks.push(track);
-        self.is_modified = true;
-
-        Ok(())
-    }
-
     /// Add tracks for testing.
     /// This means those Tracks may or may not exist on the file system or in the database.
     ///
