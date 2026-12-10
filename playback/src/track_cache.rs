@@ -1,4 +1,4 @@
-use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
+use std::{num::NonZeroUsize, sync::Arc};
 
 use lru::LruCache;
 use parking_lot::RwLock;
@@ -19,8 +19,6 @@ pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 #[derive(Debug, Clone)]
 #[must_use]
 pub struct TrackCache {
-    pinned: HashMap<TrackId, Arc<Track>>,
-
     lru: LruCache<TrackId, Arc<Track>>,
 
     tx: TrackLoadActorSender,
@@ -29,15 +27,12 @@ pub struct TrackCache {
 impl TrackCache {
     /// The minimal Cache size for the base cache
     pub const MIN_CACHE_SIZE: NonZeroUsize = NonZeroUsize::new(300).expect("Const number");
-    /// The size of the pinend track cache.
-    const PINNED_TRACKS_SIZE: NonZeroUsize = NonZeroUsize::new(20).expect("Const number");
 
     /// Create a new Cache for tracks, based on [`TrackId`] being the key, and [`Track`] being the value.
     pub fn new(tx: TrackLoadActorSender) -> Self {
-        let pinned = HashMap::with_capacity(Self::PINNED_TRACKS_SIZE.get());
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
 
-        Self { pinned, lru, tx }
+        Self { lru, tx }
     }
 
     /// Create a new Cache which can be shared.
@@ -75,13 +70,6 @@ impl TrackCache {
     ///
     /// Unlike [`try_get_track`](Self::try_get_track), this function does **not** request a load.
     pub fn try_get_cached(&mut self, id: &TrackId) -> Option<Arc<Track>> {
-        if let Some(pinned) = self.pinned.get(id) {
-            // Update last used time
-            let _ = self.lru.promote(id);
-
-            return Some(pinned.clone());
-        }
-
         if let Some(cache) = self.lru.get(id) {
             return Some(cache.clone());
         }
@@ -95,7 +83,6 @@ impl TrackCache {
     #[allow(dead_code)] // "expect" does not work here due to usage in tests
     pub fn unset(&mut self, id: &TrackId) {
         let _ = self.lru.pop(id);
-        let _ = self.pinned.remove(id);
     }
 
     /// Insert new values to be cached.
@@ -104,19 +91,6 @@ impl TrackCache {
         let id = track.as_trackid();
         // dont overwrite existing value, if it already exists
         self.lru.get_or_insert(id, || track)
-    }
-
-    /// Insert new values to be pinned.
-    pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
-        let track = track.into();
-        let id = track.as_trackid();
-        // dont overwrite existing value, if it already exists
-        self.pinned.entry(id).or_insert_with(|| track)
-    }
-
-    /// Clear the `pinned` [`HashMap`] for overwriting with new pinned tracks, without increasing capacity.
-    pub fn clear_pinned(&mut self) {
-        self.pinned.clear();
     }
 }
 
@@ -178,7 +152,7 @@ mod test {
         let url2 = "https://example2.com";
 
         assert_eq!(
-            cache.insert_new_pinned(ensured_track(url2)),
+            cache.insert_new(ensured_track(url2)),
             &Arc::new(ensured_track(url2))
         );
 
@@ -198,10 +172,6 @@ mod test {
         // setup
         assert_eq!(
             cache.insert_new(ensured_track(url1)),
-            &Arc::new(ensured_track(url1))
-        );
-        assert_eq!(
-            cache.insert_new_pinned(ensured_track(url1)),
             &Arc::new(ensured_track(url1))
         );
 

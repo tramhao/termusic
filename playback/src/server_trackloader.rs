@@ -50,7 +50,6 @@ pub enum ServerTrackLoadMsg {
     /// Load a specific track.
     /// Notified via [`PlayerCmd::TrackDataReady`].
     Track(TrackId),
-    PinnedVec(HashSet<TrackId>),
 
     /// Load data from cache, or request from source, but never cache the new data.
     /// Used for example for sorting or replying via grpc.
@@ -113,9 +112,6 @@ impl TrackLoadActor {
             ServerTrackLoadMsg::Track(tuitrack_id) => {
                 self.load_track(tuitrack_id).await?;
             }
-            ServerTrackLoadMsg::PinnedVec(tuitrack_ids) => {
-                self.load_pinned_tracks(tuitrack_ids).await?;
-            }
             ServerTrackLoadMsg::LoadUncached(track_ids, cancel, cb) => {
                 match cancel
                     .run_until_cancelled(self.load_uncached_tracks(track_ids))
@@ -168,51 +164,6 @@ impl TrackLoadActor {
         };
 
         Ok(track)
-    }
-
-    /// Handle the [`PinnedVec`](ServerTrackLoadMsg::PinnedVec) message.
-    async fn load_pinned_tracks(&self, ids: HashSet<TrackId>) -> Result<()> {
-        let mut set = JoinSet::new();
-
-        let mut existing = Vec::new();
-
-        // a simple "drop(cache)" does not satisfy clippy here, so a block is used
-        {
-            let mut cache = self.cache.write();
-
-            for id in ids {
-                // if it already exists, no need to fetch again
-                if let Some(track) = cache.try_get_cached(&id) {
-                    existing.push(track);
-                    continue;
-                }
-
-                set.spawn(Self::load_single_track(self.db_pod.clone(), id));
-            }
-        }
-
-        let res = set.join_all().await;
-
-        let mut cache = self.cache.write();
-
-        cache.clear_pinned();
-
-        for track in existing {
-            // As they already existed, it should never error again.
-            let _ = cache.insert_new_pinned(track);
-        }
-
-        for res in res {
-            let track = res?;
-
-            // We currently dont core about the Ok value, and for the error, we dont care if it did not work
-            // A log is still put out. Ultimately, TrackId and Track should share the same invariants.
-            let _ = cache.insert_new_pinned(track);
-        }
-
-        // self.send_response(Msg::ForceRedraw);
-
-        Ok(())
     }
 
     /// Handle the [`LoadUncached`](ServerTrackLoadMsg::LoadUncached) message.
