@@ -1,4 +1,4 @@
-# ChangeLog
+# Changelog
 
 <!--The following ones were manually written before release-plz-->
 
