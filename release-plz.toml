@@ -71,11 +71,11 @@ body = """
         {% if commit.remote.pr_number %} ([#{{ commit.remote.pr_number }}]({{ self::remote_url() }}/pull/{{ commit.remote.pr_number }})){% endif %}
 {%- endmacro -%}
 
-{% if version %}\
+{%- if version -%}
     ## [{{ version }}]
 
     Released on: {{ timestamp | date(format="%Y.%m.%d") }}
-{% else %}\
+{% else %}
     ## [Unreleased]
 {% endif %}
 {% if commits | filter(attribute="breaking", value=true) | length != 0 %}\
@@ -107,11 +107,12 @@ body = """
 	- {{ statistics.days_passed_since_last_release }} day(s) passed between releases.
 {%- endif %}
 
-{% if version and previous.version %}\
+{% if version and previous.version -%}\
     [{{ version }}]({{ self::remote_url() }}/compare/{{ previous.version }}..{{ version }})
-{% elif previous.version %}\
+{% elif previous.version -%}\
     [Unreleased]: {{ self::remote_url() }}/compare/{{ previous.version }}..HEAD
-{% endif %}
+{% endif -%}
+
 """
 # Remove leading and trailing whitespaces from the changelog's body.
 trim = true
