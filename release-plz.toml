@@ -60,7 +60,7 @@ body = """
     https://github.com/{{ remote.owner }}/{{ remote.repo }}
 {%- endmacro -%}
 {%- macro scoped(commit) -%}
-    {% if commit.scope -%} *{{ commit.scope | split(pat="::") | first }}*: {% endif %}
+    {% if commit.scope -%} *{{ commit.scope }}*: {% endif %}
 {%- endmacro -%}
 {%- macro first_message(commit) -%}
     {{ commit.message | split(pat="\n") | first | upper_first | trim_end }}
