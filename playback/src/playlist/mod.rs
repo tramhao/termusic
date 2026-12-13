@@ -776,10 +776,14 @@ impl Playlist {
             Ok(Ok(res)) => res,
             Ok(Err(err)) => {
                 error!("Failed loading tracks for sorting! Error: {err}");
+                // Restore the original track order on error. No need to mark modified as nothing actually changed.
+                self.tracks = orig_track;
                 return;
             }
             Err(_) => {
                 warn!("Loader channel closed while waiting for data.");
+                // Restore the original track order on error. No need to mark modified as nothing actually changed.
+                self.tracks = orig_track;
                 return;
             }
         };
