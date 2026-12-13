@@ -617,30 +617,6 @@ impl Playlist {
         &self.tracks
     }
 
-    /// Remove the track at `index`. Does not modify `current_track`.
-    ///
-    /// # Panics
-    ///
-    /// if usize cannot be converted to u64
-    // TODO: this function is unused, cull it?
-    pub fn remove(&mut self, index: usize) {
-        let Some(track) = self.tracks.get(index) else {
-            error!("Index {index} out of bound {}", self.tracks.len());
-            return;
-        };
-
-        let track_source = track.as_track_source();
-
-        self.handle_remove(index);
-
-        self.send_stream_ev_pl(UpdatePlaylistEvents::PlaylistRemoveTrack(
-            PlaylistRemoveTrackInfo {
-                at_index: u64::try_from(index).unwrap(),
-                trackid: track_source,
-            },
-        ));
-    }
-
     /// Internal common `remove` handling, does not send a event
     fn handle_remove(&mut self, index: usize) {
         self.tracks.remove(index);
