@@ -653,7 +653,7 @@ impl Playlist {
         self.is_modified = true;
 
         if let Some(current_track_file) = current_track_file
-            && let Some(index) = self.find_index_from_file(&current_track_file)
+            && let Some(index) = self.find_index_for_track(&current_track_file)
         {
             self.current_track_index = index;
         }
@@ -741,7 +741,7 @@ impl Playlist {
 
         // Restore current track index
         if let Some(current_track_file) = current_track_file
-            && let Some(index) = self.find_index_from_file(&current_track_file)
+            && let Some(index) = self.find_index_for_track(&current_track_file)
         {
             self.current_track_index = index;
         }
@@ -784,8 +784,8 @@ impl Playlist {
         })
     }
 
-    /// Find the index in the playlist for `item`, if it exists there.
-    fn find_index_from_file(&self, item: &TrackId) -> Option<usize> {
+    /// Find the index for the given item in the current playlist, if it exists.
+    fn find_index_for_track(&self, item: &TrackId) -> Option<usize> {
         for (index, track) in self.tracks.iter().enumerate() {
             if track == item {
                 return Some(index);
@@ -848,7 +848,7 @@ impl Playlist {
                 self.is_modified = true;
             }
 
-            match self.find_index_from_file(&current_track_file) {
+            match self.find_index_for_track(&current_track_file) {
                 Some(new_index) => self.current_track_index = new_index,
                 None => self.current_track_index = 0,
             }
