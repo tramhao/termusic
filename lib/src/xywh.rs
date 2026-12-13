@@ -134,24 +134,17 @@ impl Xywh {
         cell_aspect_ratio: Option<f64>,
     ) -> Result<(u32, u32, u32, u32)> {
         let requested_width = self.get_width(term_width)?;
-        let height_for_width =
-            |width| f64::from(width) * f64::from(image.height()) / f64::from(image.width());
-        // Keep the existing height limit based on the requested width. The Kitty cell
-        // ratio is used for placement, so it does not change when a cover can be drawn.
-        let height = Self::safe_guard_width_or_height(
-            height_for_width(requested_width) as u32,
-            term_height * 2,
-        )?;
-        let (width, height) = match cell_aspect_ratio {
-            Some(ratio) => {
-                // Match viuer's column limit for small images. Kitty placement needs
-                // full rows, while the stored height is in half rows.
-                let width = requested_width.min(image.width());
-                let rows = (height_for_width(width) * ratio).ceil() as u32;
-                (width, rows.saturating_mul(2))
-            }
-            None => (requested_width, height),
-        };
+        let row_budget = self.width_between_1_100 * term_height / 100;
+        let scaled_image_height = f64::from(image.height()) * cell_aspect_ratio.unwrap_or(0.5);
+        let image_width = f64::from(image.width());
+        let width_for_rows = (f64::from(row_budget) * image_width / scaled_image_height) as u32;
+        let mut width = requested_width.min(width_for_rows);
+        if cell_aspect_ratio.is_some() {
+            // Match viuer's column limit for small images when using Kitty.
+            width = width.min(image.width());
+        }
+        let rows = (f64::from(width) * scaled_image_height / image_width).ceil() as u32;
+        let height = rows.saturating_mul(2);
         let (absolute_x, absolute_y) = (
             self.x_between_1_100 * term_width / 100,
             self.y_between_1_100 * term_height / 100,
@@ -187,7 +180,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kitty_width_follows_terminal_columns_and_retains_source_width_limit() {
+    fn default_cell_ratio_fits_portrait_cover_to_row_budget() {
+        let xywh = Xywh::default();
+        let portrait = DynamicImage::new_rgb8(30, 60);
+        assert_eq!(
+            xywh.calculate_xywh(100, 25, &portrait, None).unwrap(),
+            (95, 14, 5, 10)
+        );
+        assert_eq!(
+            xywh.calculate_xywh(100, 4, &portrait, None).unwrap(),
+            (100, 3, 0, 0)
+        );
+    }
+
+    #[test]
+    fn kitty_cover_fits_terminal_dimensions_and_retains_source_width_limit() {
         let xywh = Xywh::default();
         let square = DynamicImage::new_rgb8(60, 60);
         let small_square = DynamicImage::new_rgb8(32, 32);
@@ -196,40 +203,40 @@ mod tests {
         assert_eq!(
             xywh.calculate_xywh(127, 31, &square, cell_aspect_ratio)
                 .unwrap(),
-            (102, 10, 25, 26)
+            (115, 17, 12, 12)
         );
         assert_eq!(
             xywh.calculate_xywh(255, 31, &square, cell_aspect_ratio)
                 .unwrap(),
-            (204, 0, 51, 52)
+            (243, 17, 12, 12)
         );
         assert_eq!(
             xywh.calculate_xywh(255, 45, &square, cell_aspect_ratio)
                 .unwrap(),
-            (204, 8, 51, 52)
+            (237, 25, 18, 18)
         );
         assert_eq!(
-            xywh.calculate_xywh(255, 31, &small_square, cell_aspect_ratio)
+            xywh.calculate_xywh(255, 200, &small_square, cell_aspect_ratio)
                 .unwrap(),
-            (223, 7, 32, 32)
+            (223, 138, 32, 32)
         );
     }
 
     #[test]
-    fn kitty_cell_ratio_changes_placement_without_changing_the_height_limit() {
+    fn kitty_cell_ratio_fits_short_terminals() {
         let xywh = Xywh::default();
         let square = DynamicImage::new_rgb8(60, 60);
         let cell_aspect_ratio = Some(0.625);
 
-        // The square occupies 32 rows here. The existing check still permits the draw.
         assert_eq!(
             xywh.calculate_xywh(255, 31, &square, cell_aspect_ratio)
                 .unwrap(),
-            (204, 0, 51, 64)
+            (246, 17, 9, 12)
         );
-        assert!(
+        assert_eq!(
             xywh.calculate_xywh(255, 25, &square, cell_aspect_ratio)
-                .is_err()
+                .unwrap(),
+            (247, 14, 8, 10)
         );
     }
 }
