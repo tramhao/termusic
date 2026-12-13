@@ -72,7 +72,7 @@ body = """
 {%- endmacro -%}
 
 {%- if version -%}
-    ## [{{ version }}]
+    ## [v{{ version }}]
 
     Released on: {{ timestamp | date(format="%Y.%m.%d") }}
 {% else %}
@@ -107,8 +107,8 @@ body = """
 	- {{ statistics.days_passed_since_last_release }} day(s) passed between releases.
 {%- endif %}
 
-{% if version and previous.version -%}\
-    [{{ version }}]({{ self::remote_url() }}/compare/{{ previous.version }}..{{ version }})
+Full log: {% if version and previous.version -%}\
+    [v{{ version }}]({{ self::remote_url() }}/compare/{{ previous.version }}..{{ version }})
 {% elif previous.version -%}\
     [Unreleased]: {{ self::remote_url() }}/compare/{{ previous.version }}..HEAD
 {% endif -%}
