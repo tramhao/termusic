@@ -58,6 +58,7 @@ const BACKEND_ERROR_LIMIT: NonZeroUsize = NonZeroUsize::new(5).unwrap();
 struct PlayerStats {
     pub progress: PlayerProgress,
     pub current_track_index: u64,
+    pub current_track_title: String,
     pub radio_title: String,
 }
 
@@ -69,6 +70,7 @@ impl PlayerStats {
                 total_duration: None,
             },
             current_track_index: 0,
+            current_track_title: String::new(),
             radio_title: String::new(),
         }
     }
@@ -80,6 +82,7 @@ impl PlayerStats {
     ) -> GetProgressResponse {
         GetProgressResponse {
             progress: Some(self.as_playertime()),
+            current_track_title: self.current_track_title.clone(),
             current_track_index: self.current_track_index,
             status: status.as_u32(),
             radio_title: self.radio_title.clone(),
@@ -629,21 +632,36 @@ fn player_loop(
 /// Deduplicated
 #[allow(irrefutable_let_patterns)] // if only one backend is enabled, rust will complain that it is the only thing that happens
 fn update_metadata_changed(p_tick: &mut PlayerStats, player: &GeneralPlayer, track: &Track) {
-    if MediaTypesSimple::LiveRadio == track.media_type() {
-        // TODO: consider changing "radio_title" and "media_title" to be consistent
-        p_tick.radio_title = player.media_info().media_title.unwrap_or_default();
+    match track.media_type() {
+        MediaTypesSimple::LiveRadio => {
+            // TODO: consider changing "radio_title" and "media_title" to be consistent
+            p_tick.radio_title = player.media_info().media_title.unwrap_or_default();
 
-        if let Backend::Rusty(_backend) = &player.backend {
-            // TODO: implement some way to track buffered time for at least radio sources.
-            p_tick.progress.total_duration = None;
+            if let Backend::Rusty(_backend) = &player.backend {
+                // TODO: implement some way to track buffered time for at least radio sources.
+                p_tick.progress.total_duration = None;
+            }
+
+            #[cfg(feature = "gst")]
+            if let Backend::GStreamer(_) = player.backend {
+                // p_tick.duration = player.backend.get_buffer_duration();
+                // error!("buffer duration: {}", p_tick.duration);
+                p_tick.progress.total_duration =
+                    Some(p_tick.progress.position.unwrap_or_default() + Duration::from_secs(20));
+            }
         }
-
-        #[cfg(feature = "gst")]
-        if let Backend::GStreamer(_) = player.backend {
-            // p_tick.duration = player.backend.get_buffer_duration();
-            // error!("buffer duration: {}", p_tick.duration);
-            p_tick.progress.total_duration =
-                Some(p_tick.progress.position.unwrap_or_default() + Duration::from_secs(20));
+        MediaTypesSimple::Music => {
+            p_tick.current_track_title = track
+                .title()
+                .map_or_else(|| track.id_str(), Into::into)
+                .into();
+        }
+        MediaTypesSimple::Podcast => {
+            // TODO: falls back to URL; maybe `player.media_info().media_title`?
+            p_tick.current_track_title = track
+                .title()
+                .map_or_else(|| track.id_str(), Into::into)
+                .into();
         }
     }
 }
