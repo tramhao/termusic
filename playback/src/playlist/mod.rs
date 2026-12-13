@@ -81,6 +81,7 @@ impl Playlist {
     /// # Errors
     ///
     /// see [`load`](Self::load)
+    // TODO: consider changing to async RwLock
     pub fn new_shared(
         config: &SharedServerSettings,
         stream_tx: StreamTX,
@@ -737,6 +738,7 @@ impl Playlist {
     /// # Panics
     ///
     /// Panics if `as_grpc_playlist_tracks` fails (should not happen in practice).
+    // TODO: consider changing this to be a async function
     pub fn sort_by_mode(
         &mut self,
         criterion: SortCriterion,

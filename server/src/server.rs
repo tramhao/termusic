@@ -271,10 +271,15 @@ fn start_playlist_save_interval(
         loop {
             select! {
                 _ = timer.tick() => {
-                    match playlist.write().save_if_modified() {
-                        Err(err) => warn!("Error saving playlist in interval: {err:#?}"),
-                        Ok(true) => debug!("Saved playlist in interval"),
-                        Ok(false) => ()
+                    // TODO: change this when Playlist is a async RwLock
+                    let playlist = playlist.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        playlist.write().save_if_modified()
+                    }).await {
+                        Ok(Err(err)) => warn!("Error saving playlist in interval: {err:#?}"),
+                        Ok(Ok(true)) => debug!("Saved playlist in interval"),
+                        Ok(Ok(false)) => (),
+                        Err(err) => warn!("Playlist save task failed in interval: {err}"),
                     }
                 },
                 () = cancel_token.cancelled() => {
