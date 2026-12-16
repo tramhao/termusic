@@ -5,10 +5,10 @@ use termusiclib::{
     player::{
         playlist_helpers::ScanPathRequest,
         protobuf::library::{
-            GetTrackResponse, RequestedTracks, SearchAlbumDatabaseRequest,
+            GetTrackResponse, RandomTracksRequest, RequestedTracks, SearchAlbumDatabaseRequest,
             SearchArtistDatabaseRequest, SearchDatabaseRequest, SearchDirectoryDatabaseRequest,
             SearchGenreDatabaseRequest, SearchPlaylistDatabaseRequest,
-            library_client::LibraryClient, search_album_database_request,
+            library_client::LibraryClient, random_tracks_request, search_album_database_request,
             search_artist_database_request, search_database_request,
             search_directory_database_request, search_genre_database_request,
             search_playlist_database_request,
@@ -40,6 +40,29 @@ impl LibraryConsumer {
         info!("Got response from server: {response:?}");
 
         Ok(response.into_inner())
+    }
+
+    /// Request random track IDs from the library server.
+    pub async fn get_random_tracks(
+        &mut self,
+        selection: random_tracks_request::Selection,
+    ) -> Result<Vec<TrackId>> {
+        let response = self
+            .client
+            .get_random_tracks(Request::new(RandomTracksRequest {
+                selection: Some(selection),
+            }))
+            .await?;
+
+        response
+            .into_inner()
+            .tracks
+            .into_iter()
+            .map(|track| {
+                let source = track.try_into()?;
+                TrackId::from_track_source(source)
+            })
+            .collect()
     }
 
     pub async fn scan_path_database(&mut self, req: ScanPathRequest) -> Result<()> {

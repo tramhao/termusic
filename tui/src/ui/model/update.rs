@@ -1148,6 +1148,9 @@ impl Model {
             ServerReqResponse::DatabaseTrackSearchResults(criteria, action, tracks) => {
                 self.database_apply_track_search_results(criteria, action, tracks);
             }
+            ServerReqResponse::RandomTracks(tracks) => {
+                self.playlist_add_track_ids(&tracks);
+            }
         }
     }
 

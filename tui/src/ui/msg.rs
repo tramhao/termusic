@@ -12,7 +12,7 @@ use termusiclib::player::UpdateEvents;
 use termusiclib::player::protobuf::queue::{PlaylistState, SortCriterion, SortDirection};
 use termusiclib::podcast::{PodcastDLResult, PodcastFeed, PodcastSyncResult};
 use termusiclib::songtag::{SongtagSearchResult, TrackDLMsg};
-use termusiclib::track::Track;
+use termusiclib::track::{Track, TrackId};
 use tokio::sync::mpsc;
 
 use crate::ui::components::TETrack;
@@ -906,6 +906,7 @@ pub enum ServerReqResponse {
     FullPlaylist(PlaylistState),
     DatabaseSearchResults(SearchCriteria, Vec<String>),
     DatabaseTrackSearchResults(SearchCriteria, DatabaseTrackSearchAction, Vec<Track>),
+    RandomTracks(Vec<TrackId>),
 }
 
 #[cfg(test)]

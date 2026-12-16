@@ -169,6 +169,12 @@ impl ServerRequestActor {
     async fn handle_library_cmd(&mut self, cmd: LibraryCmd) -> Result<()> {
         match cmd {
             LibraryCmd::GetTracks(cmd) => self.handle_library_gettracks(cmd).await?,
+            LibraryCmd::GetRandomTracks(selection) => {
+                let tracks = self.library_client.get_random_tracks(selection).await?;
+                self.send_response(Msg::ServerReqResponse(ServerReqResponse::RandomTracks(
+                    tracks,
+                )));
+            }
             LibraryCmd::ScanPath(cmd) => {
                 self.library_client.scan_path_database(cmd).await?;
             }
