@@ -1,8 +1,8 @@
-# ChangeLog
+# Changelog
 
 <!--The following ones were manually written before release-plz-->
 
-## [V0.13.2]
+## [v0.13.2]
 - Released on: May 6, 2026.
 - Change: updated MSRV to 1.88.
 - Change: enable feature `rusty-soundtouch` for linux, macos & windows CI builds

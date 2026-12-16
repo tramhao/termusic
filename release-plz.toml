@@ -60,7 +60,7 @@ body = """
     https://github.com/{{ remote.owner }}/{{ remote.repo }}
 {%- endmacro -%}
 {%- macro scoped(commit) -%}
-    {% if commit.scope -%} *{{ commit.scope | split(pat="::") | first }}*: {% endif %}
+    {% if commit.scope -%} *{{ commit.scope }}*: {% endif %}
 {%- endmacro -%}
 {%- macro first_message(commit) -%}
     {{ commit.message | split(pat="\n") | first | upper_first | trim_end }}
@@ -71,12 +71,12 @@ body = """
         {% if commit.remote.pr_number %} ([#{{ commit.remote.pr_number }}]({{ self::remote_url() }}/pull/{{ commit.remote.pr_number }})){% endif %}
 {%- endmacro -%}
 
-{% if version %}\
-    ## [{{ version }}]
+{%- if version -%}
+    ## [v{{ version }}]({{ self::remote_url() }}/compare/{{ previous.version }}..{{ version }})
 
     Released on: {{ timestamp | date(format="%Y.%m.%d") }}
-{% else %}\
-    ## [Unreleased]
+{% else %}
+    ## [Unreleased]({{ self::remote_url() }}/compare/{{ previous.version }}..HEAD)
 {% endif %}
 {% if commits | filter(attribute="breaking", value=true) | length != 0 %}\
     ### Breaking Changes
@@ -107,11 +107,6 @@ body = """
 	- {{ statistics.days_passed_since_last_release }} day(s) passed between releases.
 {%- endif %}
 
-{% if version and previous.version %}\
-    [{{ version }}]({{ self::remote_url() }}/compare/{{ previous.version }}..{{ version }})
-{% elif previous.version %}\
-    [Unreleased]: {{ self::remote_url() }}/compare/{{ previous.version }}..HEAD
-{% endif %}
 """
 # Remove leading and trailing whitespaces from the changelog's body.
 trim = true
