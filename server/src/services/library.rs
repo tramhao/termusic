@@ -1,12 +1,18 @@
 use std::collections::HashSet;
 
 use termusiclib::{
+    new_database::{Database, album_ops, artist_ops, track_ops},
     player::{
         playlist_helpers::{PlaylistTrackSource, ScanPathRequest},
         protobuf::{
             common::Empty,
             library::{
-                GetTrackResponse, RequestedTracks, ScanPathDatabaseRequest, library_server::Library,
+                GetTrackResponse, RequestedTracks, ScanPathDatabaseRequest,
+                SearchAlbumDatabaseRequest, SearchAlbumDatabaseResponse,
+                SearchArtistDatabaseRequest, SearchArtistDatabaseResponse,
+                SearchGenreDatabaseRequest, SearchGenreDatabaseResponse, library_server::Library,
+                search_album_database_request, search_artist_database_request,
+                search_genre_database_request,
             },
         },
     },
@@ -24,13 +30,15 @@ pub struct LibraryService {
     cmd_tx: PlayerCmdSender,
 
     track_loader: TrackLoadActorSender,
+    db: Database,
 }
 
 impl LibraryService {
-    pub fn new(cmd_tx: PlayerCmdSender, track_loader: TrackLoadActorSender) -> Self {
+    pub fn new(cmd_tx: PlayerCmdSender, track_loader: TrackLoadActorSender, db: Database) -> Self {
         Self {
             cmd_tx,
             track_loader,
+            db,
         }
     }
 }
@@ -41,6 +49,26 @@ impl LibraryService {
         if let Err(err) = self.cmd_tx.send(cmd) {
             error!("Sending Command failed: {err}");
         }
+    }
+
+    /// Run a synchronous database query without blocking the gRPC runtime.
+    async fn query_database<T, F>(&self, operation: F) -> Result<T, Status>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Database) -> anyhow::Result<T> + Send + 'static,
+    {
+        let db = self.db.clone();
+
+        tokio::task::spawn_blocking(move || operation(&db))
+            .await
+            .map_err(|err| {
+                error!("Database query task failed: {err}");
+                Status::internal("Database query task failed")
+            })?
+            .map_err(|err| {
+                error!("Database query failed: {err}");
+                Status::internal("Database query failed")
+            })
     }
 }
 
@@ -129,5 +157,95 @@ impl Library for LibraryService {
             .map_err(|_| Status::aborted("No worker to process; likely shutting down!"))?;
 
         Ok(Response::new(Empty {}))
+    }
+
+    async fn search_artist_database(
+        &self,
+        request: Request<SearchArtistDatabaseRequest>,
+    ) -> Result<Response<SearchArtistDatabaseResponse>, Status> {
+        let query_by = request
+            .into_inner()
+            .query_by
+            .ok_or_else(|| Status::invalid_argument("Missing artist search query"))?;
+
+        let artists = self
+            .query_database(move |db| {
+                let conn = db.get_connection();
+                let artists = match query_by {
+                    search_artist_database_request::QueryBy::All(_) => {
+                        artist_ops::get_all_artists(&conn, artist_ops::RowOrdering::IdAsc)?
+                    }
+                    search_artist_database_request::QueryBy::Name(name) => {
+                        artist_ops::get_all_artists_like(
+                            &conn,
+                            &format!("%{name}%"),
+                            artist_ops::RowOrdering::IdAsc,
+                        )?
+                    }
+                };
+
+                Ok(artists.into_iter().map(|artist| artist.name).collect())
+            })
+            .await?;
+
+        Ok(Response::new(SearchArtistDatabaseResponse { artists }))
+    }
+
+    async fn search_album_database(
+        &self,
+        request: Request<SearchAlbumDatabaseRequest>,
+    ) -> Result<Response<SearchAlbumDatabaseResponse>, Status> {
+        let query_by = request
+            .into_inner()
+            .query_by
+            .ok_or_else(|| Status::invalid_argument("Missing album search query"))?;
+
+        let albums = self
+            .query_database(move |db| {
+                let conn = db.get_connection();
+                let albums = match query_by {
+                    search_album_database_request::QueryBy::All(_) => {
+                        album_ops::get_all_albums(&conn, album_ops::RowOrdering::IdAsc)?
+                    }
+                    search_album_database_request::QueryBy::Name(name) => {
+                        album_ops::get_all_albums_like(
+                            &conn,
+                            &format!("%{name}%"),
+                            album_ops::RowOrdering::IdAsc,
+                        )?
+                    }
+                };
+
+                Ok(albums.into_iter().map(|album| album.title).collect())
+            })
+            .await?;
+
+        Ok(Response::new(SearchAlbumDatabaseResponse { albums }))
+    }
+
+    async fn search_genre_database(
+        &self,
+        request: Request<SearchGenreDatabaseRequest>,
+    ) -> Result<Response<SearchGenreDatabaseResponse>, Status> {
+        let query_by = request
+            .into_inner()
+            .query_by
+            .ok_or_else(|| Status::invalid_argument("Missing genre search query"))?;
+
+        let genres = self
+            .query_database(move |db| {
+                let conn = db.get_connection();
+                let mut genres = track_ops::all_distinct_genres(&conn)?;
+
+                if let search_genre_database_request::QueryBy::Name(name) = query_by {
+                    let name = name.to_lowercase();
+                    genres.retain(|genre| genre.to_lowercase().contains(&name));
+                }
+
+                Ok(genres)
+            })
+            .await?;
+
+        Ok(Response::new(SearchGenreDatabaseResponse { genres }))
     }
 }
