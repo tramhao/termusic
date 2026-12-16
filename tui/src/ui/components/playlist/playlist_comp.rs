@@ -6,13 +6,10 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use parking_lot::{RwLockReadGuard, RwLockWriteGuard};
-use rand::seq::IndexedRandom;
 use termusiclib::common::const_unknown::{UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 use termusiclib::config::v2::server::{LoopMode, ScanDepth};
 use termusiclib::config::v2::tui::theme::styles::ColorTermusic;
 use termusiclib::config::{SharedTuiSettings, TuiOverlay};
-use termusiclib::new_database::track_ops::TrackRead;
-use termusiclib::new_database::{album_ops, track_ops};
 use termusiclib::player::playlist_helpers::{
     PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
     PlaylistTrackSource,
@@ -20,10 +17,10 @@ use termusiclib::player::playlist_helpers::{
 use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
 use termusiclib::player::{
     PlaylistAddTrackInfo, PlaylistLoopModeInfo, PlaylistRemoveTrackInfo, PlaylistShuffledInfo,
-    PlaylistSwapInfo,
+    PlaylistSwapInfo, protobuf,
 };
-use termusiclib::track::DurationFmtShort;
-use termusiclib::utils::{filetype_supported, is_playlist};
+use termusiclib::track::{DurationFmtShort, TrackId};
+use termusiclib::utils::is_playlist;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::component::{AppComponent, Component};
 use tuirealm::event::Event;
@@ -53,7 +50,6 @@ use crate::ui::model::{SharedPlaylist, TUIPlaylist, TermusicLayout, UserEvent};
 use crate::ui::msg::{DatabaseTrackSearchAction, GSMsg, Msg, PLMsg, SearchCriteria, SortPopupMsg};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
 use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd};
-use termusiclib::track::TrackId;
 
 /// The minimal difference before the cache capacity gets adjusted.
 const MIN_DIFF_CACHE: NonZeroUsize = NonZeroUsize::new(100).unwrap();
@@ -625,20 +621,16 @@ impl Model {
         )));
     }
 
-    /// Add [`TrackDB`] to the playlist
-    pub fn playlist_add_all_from_db(&mut self, vec: &[TrackRead]) {
-        let sources = vec
-            .iter()
-            .map(|f| PlaylistTrackSource::Path(f.as_pathbuf().to_string_lossy().to_string()))
-            .collect();
-
+    /// Add the provided track identifiers to the end of the playlist.
+    pub fn playlist_add_track_ids(&mut self, tracks: &[TrackId]) {
+        let sources = tracks.iter().map(TrackId::as_track_source).collect();
         let playlist_len = self.playback.playlist.read().len();
         self.command(TuiCmd::Playlist(PlaylistCmd::AddTrack(
             PlaylistAddTrack::new_vec(u64::try_from(playlist_len).unwrap(), sources),
         )));
     }
 
-    /// Add random album(s) from the database to the playlist
+    /// Request random complete albums from the database.
     pub fn playlist_add_random_album(&mut self) {
         let playlist_select_random_album_quantity = self
             .config_server
@@ -647,11 +639,16 @@ impl Model {
             .player
             .random_album_min_quantity
             .get();
-        let vec = self.playlist_get_random_album_tracks(playlist_select_random_album_quantity);
-        self.playlist_add_all_from_db(&vec);
+        self.command(TuiCmd::Library(LibraryCmd::GetRandomTracks(
+            protobuf::library::random_tracks_request::Selection::Album(
+                protobuf::library::RandomAlbumSelection {
+                    total_tracks: playlist_select_random_album_quantity,
+                },
+            ),
+        )));
     }
 
-    /// Add random tracks from the database to the playlist
+    /// Request random individual tracks from the database.
     pub fn playlist_add_random_tracks(&mut self) {
         let playlist_select_random_track_quantity = self
             .config_server
@@ -660,8 +657,13 @@ impl Model {
             .player
             .random_track_quantity
             .get();
-        let vec = self.playlist_get_random_tracks(playlist_select_random_track_quantity);
-        self.playlist_add_all_from_db(&vec);
+        self.command(TuiCmd::Library(LibraryCmd::GetRandomTracks(
+            protobuf::library::random_tracks_request::Selection::Tracks(
+                protobuf::library::RandomTrackSelection {
+                    quantity: playlist_select_random_track_quantity,
+                },
+            ),
+        )));
     }
 
     /// Handle when a playlist has added a track
@@ -960,56 +962,6 @@ impl Model {
             .as_ref()
             .map(QueryResult::as_ref)
             .and_then(AttrValueRef::as_length)
-    }
-
-    pub fn playlist_get_random_tracks(&mut self, quantity: u32) -> Vec<TrackRead> {
-        let mut result = Vec::with_capacity(usize::try_from(quantity).unwrap_or_default());
-        let all_tracks =
-            track_ops::get_all_tracks(&self.db.get_connection(), track_ops::RowOrdering::IdAsc);
-        if let Ok(vec) = all_tracks {
-            let mut i = 0;
-            loop {
-                if let Some(record) = vec.choose(&mut rand::rng()) {
-                    let path = record.as_pathbuf();
-                    if filetype_supported(&path) {
-                        result.push(record.clone());
-                        i += 1;
-                        if i > quantity - 1 {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        result
-    }
-
-    pub fn playlist_get_random_album_tracks(&mut self, quantity: u32) -> Vec<TrackRead> {
-        let mut result = Vec::with_capacity(usize::try_from(quantity).unwrap_or_default());
-        let all_albums =
-            album_ops::get_all_albums(&self.db.get_connection(), album_ops::RowOrdering::IdAsc);
-        if let Ok(vec) = all_albums {
-            loop {
-                if let Some(v) = vec.choose(&mut rand::rng()) {
-                    let all_tracks_in_album = track_ops::get_tracks_from_album(
-                        &self.db.get_connection(),
-                        &v.title,
-                        &v.artist_display,
-                        track_ops::RowOrdering::IdAsc,
-                    );
-                    if let Ok(vec2) = all_tracks_in_album {
-                        if vec2.len() < quantity as usize {
-                            continue;
-                        }
-
-                        result.extend(vec2);
-
-                        break;
-                    }
-                }
-            }
-        }
-        result
     }
 
     /// Save the current playlist as m3u to the given path

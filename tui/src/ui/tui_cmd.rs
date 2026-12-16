@@ -4,7 +4,10 @@ use termusiclib::player::playlist_helpers::{
     PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
     ScanPathRequest,
 };
-use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
+use termusiclib::player::protobuf::{
+    library::random_tracks_request,
+    queue::{SortCriterion, SortDirection},
+};
 use termusiclib::track::TrackId;
 
 use crate::ui::msg::{DatabaseTrackSearchAction, SearchCriteria};
@@ -78,6 +81,8 @@ pub enum LibraryCmd {
     /// Get fully loaded tracks from the server and route them according to the
     /// supplied [`TrackLoadRequest`].
     GetTracks(TrackLoadRequest),
+    /// Select random track IDs and route them to the playlist.
+    GetRandomTracks(random_tracks_request::Selection),
     /// Scan a specific path in the database for track metadata.
     /// This will not wait until the full scan has been completed.
     ScanPath(ScanPathRequest),
