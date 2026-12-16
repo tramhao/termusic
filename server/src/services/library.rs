@@ -9,9 +9,10 @@ use termusiclib::{
             library::{
                 GetTrackResponse, RequestedTracks, ScanPathDatabaseRequest,
                 SearchAlbumDatabaseRequest, SearchAlbumDatabaseResponse,
-                SearchArtistDatabaseRequest, SearchArtistDatabaseResponse,
-                SearchGenreDatabaseRequest, SearchGenreDatabaseResponse, library_server::Library,
-                search_album_database_request, search_artist_database_request,
+                SearchArtistDatabaseRequest, SearchArtistDatabaseResponse, SearchDatabaseRequest,
+                SearchDatabaseResponse, SearchGenreDatabaseRequest, SearchGenreDatabaseResponse,
+                library_server::Library, search_album_database_request,
+                search_artist_database_request, search_database_request,
                 search_genre_database_request,
             },
         },
@@ -253,5 +254,64 @@ impl Library for LibraryService {
             .await?;
 
         Ok(Response::new(SearchGenreDatabaseResponse { genres }))
+    }
+
+    async fn search_tracks_database(
+        &self,
+        request: Request<SearchDatabaseRequest>,
+    ) -> Result<Response<SearchDatabaseResponse>, Status> {
+        let query_by = request
+            .into_inner()
+            .query_by
+            .ok_or_else(|| Status::invalid_argument("Missing track search query"))?;
+
+        debug!("Searching tracks with query: {query_by:?}");
+
+        let tracks = self
+            .query_database(move |db| {
+                let conn = db.get_connection();
+                let tracks = match query_by {
+                    search_database_request::QueryBy::All(_) => {
+                        track_ops::get_all_tracks(&conn, track_ops::RowOrdering::IdAsc)?
+                    }
+                    search_database_request::QueryBy::Artist(artist) => {
+                        track_ops::get_tracks_from_artist(
+                            &conn,
+                            &artist,
+                            track_ops::RowOrdering::IdAsc,
+                        )?
+                    }
+                    search_database_request::QueryBy::Album(album) => {
+                        let albums = album_ops::get_albums_by_name(
+                            &conn,
+                            &album,
+                            album_ops::RowOrdering::IdAsc,
+                        )?;
+                        let mut tracks = Vec::new();
+                        for album in albums {
+                            tracks.extend(track_ops::get_tracks_from_album(
+                                &conn,
+                                &album.title,
+                                &album.artist_display,
+                                track_ops::RowOrdering::IdAsc,
+                            )?);
+                        }
+                        tracks
+                    }
+                    search_database_request::QueryBy::Genre(genre) => {
+                        let genre = (genre != "[unknown]").then_some(genre.as_str());
+                        track_ops::get_tracks_from_genre(
+                            &conn,
+                            genre,
+                            track_ops::RowOrdering::IdAsc,
+                        )?
+                    }
+                };
+
+                Ok(tracks.into_iter().map(Into::into).collect())
+            })
+            .await?;
+
+        Ok(Response::new(SearchDatabaseResponse { tracks }))
     }
 }

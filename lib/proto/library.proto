@@ -19,6 +19,10 @@ service Library {
   rpc SearchAlbumDatabase(SearchAlbumDatabaseRequest) returns (SearchAlbumDatabaseResponse);
   // Search the database for genres.
   rpc SearchGenreDatabase(SearchGenreDatabaseRequest) returns (SearchGenreDatabaseResponse);
+  // Search the database for tracks.
+  rpc SearchTracksDatabase(SearchDatabaseRequest) returns (SearchDatabaseResponse);
+
+  // TODO: search by playlist & by directory?
 }
 
 // Request to resolve some TrackIds into full Track information.
@@ -128,4 +132,22 @@ message SearchGenreDatabaseRequest {
 // All the found genres.
 message SearchGenreDatabaseResponse {
   repeated string genres = 1;
+}
+
+// Search the database for tracks, either by artist, album, genre, or title.
+message SearchDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string artist = 2;
+    string album = 3;
+    string genre = 4;
+
+    // string title = 5;
+  }
+}
+
+// All the found tracks.
+message SearchDatabaseResponse {
+  repeated Track tracks = 1;
 }
