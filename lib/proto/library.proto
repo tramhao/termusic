@@ -13,6 +13,12 @@ service Library {
   // Scan a specific path in the database for track metadata.
   // This function will not wait until the full scan has been done!
   rpc ScanPathDatabase(ScanPathDatabaseRequest) returns (common.Empty);
+  // Search the database for artists.
+  rpc SearchArtistDatabase(SearchArtistDatabaseRequest) returns (SearchArtistDatabaseResponse);
+  // Search the database for albums.
+  rpc SearchAlbumDatabase(SearchAlbumDatabaseRequest) returns (SearchAlbumDatabaseResponse);
+  // Search the database for genres.
+  rpc SearchGenreDatabase(SearchGenreDatabaseRequest) returns (SearchGenreDatabaseResponse);
 }
 
 // Request to resolve some TrackIds into full Track information.
@@ -80,4 +86,46 @@ message ScanPathDatabaseRequest {
   bool recursive = 2;
   // If this is enabled, existing entries in the database will be overwritten.
   bool replace = 3;
+}
+
+// Search the database for artists, either get all, or by full / partial name.
+message SearchArtistDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string name = 2;
+  }
+}
+
+// All the found artists.
+message SearchArtistDatabaseResponse {
+  repeated string artists = 1;
+}
+
+// Search the database for albums, either get all, or by full / partial name.
+message SearchAlbumDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string name = 2;
+  }
+}
+
+// All the found albums.
+message SearchAlbumDatabaseResponse {
+  repeated string albums = 1;
+}
+
+// Search the database for genres, either get all, or by full / partial name.
+message SearchGenreDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string name = 2;
+  }
+}
+
+// All the found genres.
+message SearchGenreDatabaseResponse {
+  repeated string genres = 1;
 }
