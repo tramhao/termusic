@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use termusiclib::player::playlist_helpers::{
     PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
 };
 use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
+use termusiclib::track::TrackId;
 
 #[allow(clippy::doc_link_with_quotes)]
 /// Enum for Commands to send to the Services to send to the server.
@@ -28,6 +31,7 @@ pub enum TuiCmd {
 
     CheckVersion,
     Playlist(PlaylistCmd),
+    Library(LibraryCmd),
     QuitServer,
 }
 
@@ -49,4 +53,10 @@ pub enum PlaylistCmd {
     /// Re-Request the playlist tracks and state
     #[allow(dead_code)] // replace with "expect" on 1.81 upgrade
     SelfReloadPlaylist,
+}
+
+/// Enum for Commands to send specificly for Library/Database interactions
+#[derive(Clone, Debug)]
+pub enum LibraryCmd {
+    GetTracks(HashSet<TrackId>),
 }
