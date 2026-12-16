@@ -11,8 +11,9 @@ use termusiclib::player::playlist_helpers::{PlaylistAddTrack, PlaylistTrackSourc
 use termusiclib::utils::get_parent_folder;
 use tokio::sync::mpsc::error::SendError;
 
+use crate::ui::server_req_actor::TuiCmdSender;
 use crate::ui::track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN};
-use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd, TuiCmdSender};
+use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd};
 use termusiclib::track::TrackId;
 
 /// A Playlist with all the tracks and options
@@ -347,6 +348,7 @@ mod tests {
         use tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
 
         use super::super::TUIPlaylist;
+        use crate::ui::server_req_actor::TuiCmdReciever;
         use crate::ui::track_cache::PINNED_TRACKS_LOAD;
         use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd};
         use termusiclib::config::v2::server::LoopMode;
@@ -356,9 +358,7 @@ mod tests {
         /// Create the common data for the playlist tests.
         ///
         /// Returns a tuple containing the playlist and the receiver for track load messages.
-        fn create_fixture(
-            tracks: Range<usize>,
-        ) -> (TUIPlaylist, tokio::sync::mpsc::UnboundedReceiver<TuiCmd>) {
+        fn create_fixture(tracks: Range<usize>) -> (TUIPlaylist, TuiCmdReciever) {
             let (tx, rx) = unbounded_channel();
             let mut playlist = TUIPlaylist::new(tx);
 

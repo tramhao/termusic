@@ -28,12 +28,13 @@ use tuirealm::application::Application;
 use tuirealm::terminal::{CrosstermTerminalAdapter, TerminalAdapter, TerminalResult};
 
 use super::components::TETrack;
-use super::tui_cmd::{TuiCmd, TuiCmdSender};
+use super::tui_cmd::TuiCmd;
 use crate::CombinedSettings;
 use crate::ui::ids::Id;
 use crate::ui::model::ports::stream_events::{PortStreamEvents, WrappedStreamEvents};
 use crate::ui::model::youtube_options::YoutubeOptions;
 use crate::ui::msg::{ConfigEditorLayout, Msg, SearchCriteria};
+use crate::ui::server_req_actor::TuiCmdSender;
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
 #[cfg(all(feature = "cover-ueberzug", not(target_os = "windows")))]
 use crate::ui::ueberzug::UeInstance;
@@ -423,7 +424,7 @@ impl Model {
     #[allow(clippy::too_many_lines)]
     pub fn new(
         config: CombinedSettings,
-        cmd_to_server_tx: UnboundedSender<TuiCmd>,
+        cmd_to_server_tx: TuiCmdSender,
         stream_updates: WrappedStreamEvents,
     ) -> Self {
         let CombinedSettings {
