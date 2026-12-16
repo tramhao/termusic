@@ -139,20 +139,24 @@ impl LibraryConsumer {
         Ok(response.into_inner().directories)
     }
 
+    /// Search track metadata and return the tracks.
     pub async fn search_tracks_database(
         &mut self,
         query_by: search_database_request::QueryBy,
-    ) -> Result<Vec<Track>> {
-        let request = Request::new(SearchDatabaseRequest {
-            query_by: Some(query_by),
-        });
-        let response = self.client.search_tracks_database(request).await?;
+    ) -> Result<Option<Vec<Track>>> {
+        let response = self
+            .client
+            .search_tracks_database(Request::new(SearchDatabaseRequest {
+                query_by: Some(query_by),
+            }))
+            .await?
+            .into_inner();
 
-        response
-            .into_inner()
+        let tracks = response
             .tracks
             .into_iter()
             .map(TryInto::try_into)
-            .collect()
+            .collect::<Result<_, _>>()?;
+        Ok(Some(tracks))
     }
 }

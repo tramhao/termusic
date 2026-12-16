@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Result;
 use either::Either;
@@ -25,9 +26,14 @@ use crate::ui::components::popups::general_search::build_table;
 use crate::ui::ids::Id;
 use crate::ui::model::UserEvent;
 use crate::ui::msg::{DBMsg, DatabaseTrackSearchAction, GSMsg, Msg, SearchCriteria};
-use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd};
+use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd, next_search_tracks_request_id};
 use crate::ui::utils::STYLE_REMOVE_REVERSE;
 use termusiclib::player::playlist_helpers::PlaylistAddTrack;
+
+/// Latest global track-search request whose response may update the popup.
+static LATEST_GLOBAL_SEARCH_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+/// Latest criteria track-search request whose response may populate the track list.
+static LATEST_TRACK_SEARCH_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Helper trait to accomedate mutable access to `self` while also allowing access to other `self` properties for [`common_list_movement`].
 trait OnKeyDB {
@@ -615,7 +621,12 @@ impl Model {
 
     /// Request tracks for the selected criteria values from the server.
     fn database_request_tracks(&mut self, values: Vec<String>, action: DatabaseTrackSearchAction) {
+        let request_id = next_search_tracks_request_id();
+        if action == DatabaseTrackSearchAction::Populate {
+            LATEST_TRACK_SEARCH_REQUEST_ID.store(request_id, Ordering::Relaxed);
+        }
         self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
+            request_id,
             criteria: self.dw.criteria,
             values,
             action,
@@ -645,11 +656,15 @@ impl Model {
     /// Apply tracks returned by the server.
     pub fn database_apply_track_search_results(
         &mut self,
+        request_id: u64,
         criteria: SearchCriteria,
         action: DatabaseTrackSearchAction,
         tracks: Vec<Track>,
     ) {
-        if action == DatabaseTrackSearchAction::Populate && criteria != self.dw.criteria {
+        if action == DatabaseTrackSearchAction::Populate
+            && (criteria != self.dw.criteria
+                || request_id != LATEST_TRACK_SEARCH_REQUEST_ID.load(Ordering::Relaxed))
+        {
             return;
         }
 
@@ -739,13 +754,24 @@ impl Model {
     }
 
     pub fn database_update_search(&mut self, input: &str) {
-        self.command(TuiCmd::Library(LibraryCmd::SearchAllTracks(
-            input.to_owned(),
-        )));
+        let request_id = next_search_tracks_request_id();
+        LATEST_GLOBAL_SEARCH_REQUEST_ID.store(request_id, Ordering::Relaxed);
+        self.command(TuiCmd::Library(LibraryCmd::SearchAllTracks {
+            request_id,
+            text: input.to_owned(),
+        }));
     }
 
-    /// Apply globally searched tracks returned by the server.
-    pub fn database_apply_global_search_results(&mut self, tracks: &[Track]) {
+    /// Apply globally searched tracks if they belong to the latest request.
+    pub fn database_apply_global_search_results(&mut self, request_id: u64, tracks: &[Track]) {
+        let latest = LATEST_GLOBAL_SEARCH_REQUEST_ID.load(Ordering::Relaxed);
+        if request_id != latest {
+            debug!(
+                "Ignoring global search results for request_id {request_id}; latest is {latest}"
+            );
+            return;
+        }
+
         self.general_search_update_show(build_table(tracks.iter(), &self.config_tui));
     }
 

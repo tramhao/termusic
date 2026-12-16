@@ -49,7 +49,7 @@ use crate::ui::ids::Id;
 use crate::ui::model::{SharedPlaylist, TUIPlaylist, TermusicLayout, UserEvent};
 use crate::ui::msg::{DatabaseTrackSearchAction, GSMsg, Msg, PLMsg, SearchCriteria, SortPopupMsg};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
-use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd};
+use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd, next_search_tracks_request_id};
 
 /// The minimal difference before the cache capacity gets adjusted.
 const MIN_DIFF_CACHE: NonZeroUsize = NonZeroUsize::new(100).unwrap();
@@ -536,6 +536,7 @@ impl Model {
     /// Add a playlist (like m3u) to the playlist.
     fn playlist_add_playlist(&mut self, playlist_path: &Path) {
         self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
+            request_id: next_search_tracks_request_id(),
             criteria: SearchCriteria::Playlist,
             values: vec![playlist_path.to_string_lossy().into_owned()],
             action: DatabaseTrackSearchAction::AddToPlaylist,

@@ -1145,11 +1145,16 @@ impl Model {
             ServerReqResponse::DatabaseSearchResults(criteria, results) => {
                 self.database_apply_search_results(criteria, results);
             }
-            ServerReqResponse::DatabaseTrackSearchResults(criteria, action, tracks) => {
-                self.database_apply_track_search_results(criteria, action, tracks);
+            ServerReqResponse::DatabaseTrackSearchResults {
+                request_id,
+                criteria,
+                action,
+                tracks,
+            } => {
+                self.database_apply_track_search_results(request_id, criteria, action, tracks);
             }
-            ServerReqResponse::DatabaseGlobalSearchResults(tracks) => {
-                self.database_apply_global_search_results(&tracks);
+            ServerReqResponse::DatabaseGlobalSearchResults { request_id, tracks } => {
+                self.database_apply_global_search_results(request_id, &tracks);
             }
             ServerReqResponse::RandomTracks(tracks) => {
                 self.playlist_add_track_ids(&tracks);

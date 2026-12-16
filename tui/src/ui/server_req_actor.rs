@@ -211,16 +211,20 @@ impl ServerRequestActor {
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Directory, results),
                 ));
             }
-            LibraryCmd::SearchAllTracks(text) => {
-                let tracks = self
+            LibraryCmd::SearchAllTracks { request_id, text } => {
+                let Some(tracks) = self
                     .library_client
                     .search_tracks_database(QueryBy::Text(text))
-                    .await?;
+                    .await?
+                else {
+                    return Ok(());
+                };
                 self.send_response(Msg::ServerReqResponse(
-                    ServerReqResponse::DatabaseGlobalSearchResults(tracks),
+                    ServerReqResponse::DatabaseGlobalSearchResults { request_id, tracks },
                 ));
             }
             LibraryCmd::SearchTracks {
+                request_id,
                 criteria,
                 values,
                 action,
@@ -235,14 +239,24 @@ impl ServerRequestActor {
                         SearchCriteria::Playlist => QueryBy::Playlist(value),
                         SearchCriteria::Directory => QueryBy::Directory(value),
                     };
-                    for track in self.library_client.search_tracks_database(query).await? {
+                    let Some(found_tracks) =
+                        self.library_client.search_tracks_database(query).await?
+                    else {
+                        return Ok(());
+                    };
+                    for track in found_tracks {
                         if unique.insert(track.as_trackid()) {
                             tracks.push(track);
                         }
                     }
                 }
                 self.send_response(Msg::ServerReqResponse(
-                    ServerReqResponse::DatabaseTrackSearchResults(criteria, action, tracks),
+                    ServerReqResponse::DatabaseTrackSearchResults {
+                        request_id,
+                        criteria,
+                        action,
+                        tracks,
+                    },
                 ));
             }
         }
@@ -256,7 +270,7 @@ impl ServerRequestActor {
             TrackLoadRequest::Track(id, notify) => {
                 let ids = HashSet::from([id]);
 
-                // Ask cache again, as this message might get triggered a bunch on startup for each track draw in the 
+                // Ask cache again, as this message might get triggered a bunch on startup for each track draw in the
                 // playlist component, as pinned track cache might only happen later.
                 let (existing, missing) = self.take_cached_or_missing(ids);
 

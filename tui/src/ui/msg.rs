@@ -905,8 +905,16 @@ pub enum ServerReqResponse {
     GetProgress(GetProgressResponse),
     FullPlaylist(PlaylistState),
     DatabaseSearchResults(SearchCriteria, Vec<String>),
-    DatabaseTrackSearchResults(SearchCriteria, DatabaseTrackSearchAction, Vec<Track>),
-    DatabaseGlobalSearchResults(Vec<Track>),
+    DatabaseTrackSearchResults {
+        request_id: u64,
+        criteria: SearchCriteria,
+        action: DatabaseTrackSearchAction,
+        tracks: Vec<Track>,
+    },
+    DatabaseGlobalSearchResults {
+        request_id: u64,
+        tracks: Vec<Track>,
+    },
     RandomTracks(Vec<TrackId>),
 }
 

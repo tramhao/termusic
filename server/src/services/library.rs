@@ -360,8 +360,8 @@ impl Library for LibraryService {
         &self,
         request: Request<SearchDatabaseRequest>,
     ) -> Result<Response<SearchDatabaseResponse>, Status> {
+        let request = request.into_inner();
         let query_by = request
-            .into_inner()
             .query_by
             .ok_or_else(|| Status::invalid_argument("Missing track search query"))?;
 
