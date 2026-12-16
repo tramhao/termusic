@@ -31,6 +31,7 @@ impl PartialEq for UncachedCallbackSender {
 
 impl UncachedCallbackSender {
     /// Create a new [`UncachedCallbackSender`] and its corresponding receiver.
+    #[must_use]
     pub fn new() -> (Self, UncachedCallbackReceiver) {
         let (tx, rx) = oneshot::channel();
         (Self(tx), rx)
