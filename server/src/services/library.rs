@@ -122,6 +122,8 @@ impl Library for LibraryService {
             Status::invalid_argument(format!("Failed to convert request to proper types: {err}"))
         })?;
 
+        debug!("Got request to scan path: {req:?}");
+
         self.cmd_tx
             .send(PlayerCmd::ScanPath(req))
             .map_err(|_| Status::aborted("No worker to process; likely shutting down!"))?;

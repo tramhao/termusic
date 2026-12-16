@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use termusiclib::player::playlist_helpers::{
     PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
+    ScanPathRequest,
 };
 use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
 use termusiclib::track::TrackId;
@@ -75,4 +76,7 @@ pub enum LibraryCmd {
     /// Get fully loaded tracks from the server and route them according to the
     /// supplied [`TrackLoadRequest`].
     GetTracks(TrackLoadRequest),
+    /// Scan a specific path in the database for track metadata.
+    /// This will not wait until the full scan has been completed.
+    ScanPath(ScanPathRequest),
 }
