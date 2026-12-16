@@ -871,6 +871,39 @@ pub mod playlist_helpers {
         }
     }
 
+    impl From<crate::new_database::track_ops::TrackRead> for protobuf::library::Track {
+        fn from(value: crate::new_database::track_ops::TrackRead) -> Self {
+            use protobuf::library::track::Type;
+
+            let timestamp = |seconds: Option<u64>| {
+                seconds
+                    .and_then(|seconds| {
+                        std::time::SystemTime::UNIX_EPOCH
+                            .checked_add(std::time::Duration::from_secs(seconds))
+                    })
+                    .map(Into::into)
+            };
+
+            Self {
+                r#type: Some(Type::Music(protobuf::library::TrackMusic {
+                    path: value.as_pathbuf().to_string_lossy().into_owned(),
+                    album: value.album.map_or_else(String::new, |album| album.title),
+                    genre: value.genre.unwrap_or_default(),
+                    added_at: timestamp(value.added_at),
+                    last_played_at: timestamp(value.last_played_at),
+                })),
+                title: value.title.unwrap_or_default(),
+                duration: value.duration.map(Into::into),
+                artist_display: value.artist_display.unwrap_or_default(),
+                artist_list: value
+                    .artists
+                    .into_iter()
+                    .map(|artist| artist.name)
+                    .collect(),
+            }
+        }
+    }
+
     impl From<crate::track::Track> for protobuf::library::Track {
         fn from(value: crate::track::Track) -> Self {
             use protobuf::library::track::Type;
