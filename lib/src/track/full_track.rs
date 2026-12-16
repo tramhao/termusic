@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     str::FromStr,
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use anyhow::{Context, Result, bail};
@@ -34,10 +34,12 @@ pub enum MediaTypesSimple {
 #[derive(Debug, Clone)]
 pub struct PodcastTrackData {
     /// The Podcast url, used as the sole identifier for equality
-    url: String,
+    pub(crate) url: String,
 
-    localfile: Option<PathBuf>,
-    image_url: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) downloaded: bool,
+    pub(crate) localfile: Option<PathBuf>,
+    pub(crate) image_url: Option<String>,
 }
 
 impl PartialEq for PodcastTrackData {
@@ -59,10 +61,20 @@ impl PodcastTrackData {
         self.localfile.as_deref()
     }
 
-    /// Check if this track has a localfile attached
+    #[must_use]
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+
+    /// Check if this track has a local file attached.
     #[must_use]
     pub fn has_localfile(&self) -> bool {
         self.localfile.is_some()
+    }
+
+    #[must_use]
+    pub(crate) fn downloaded(&self) -> bool {
+        self.downloaded
     }
 
     #[must_use]
@@ -74,7 +86,7 @@ impl PodcastTrackData {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RadioTrackData {
     /// The Radio url, used as the sole identifier for equality
-    url: String,
+    pub(crate) url: String,
 }
 
 impl RadioTrackData {
@@ -88,11 +100,15 @@ impl RadioTrackData {
 #[derive(Debug, Clone)]
 pub struct TrackData {
     /// The Track file path, used as the sole identifier for equality
-    path: PathBuf,
+    pub(crate) path: PathBuf,
 
-    album: Option<String>,
+    pub(crate) album: Option<String>,
+    pub(crate) genre: Option<String>,
 
-    file_type: Option<FileType>,
+    pub(crate) added_at: Option<SystemTime>,
+    pub(crate) last_played_at: Option<SystemTime>,
+
+    pub(crate) file_type: Option<FileType>,
 }
 
 impl PartialEq for TrackData {
@@ -111,6 +127,21 @@ impl TrackData {
     #[must_use]
     pub fn album(&self) -> Option<&str> {
         self.album.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) fn genre(&self) -> Option<&str> {
+        self.genre.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) fn added_at(&self) -> Option<SystemTime> {
+        self.added_at
+    }
+
+    #[must_use]
+    pub(crate) fn last_played_at(&self) -> Option<SystemTime> {
+        self.last_played_at
     }
 
     /// The lofty File-Type; may not exist if lofty could not parse the file.
@@ -158,11 +189,12 @@ std::thread_local! {
 
 #[derive(Debug, Clone)]
 pub struct Track {
-    inner: MediaTypes,
+    pub(crate) inner: MediaTypes,
 
-    duration: Option<Duration>,
-    title: Option<String>,
-    artist: Option<String>,
+    pub(crate) duration: Option<Duration>,
+    pub(crate) title: Option<String>,
+    pub(crate) artist_display: Option<String>,
+    pub(crate) artist_list: Option<Vec<String>>,
 }
 
 impl PartialEq for Track {
@@ -181,6 +213,8 @@ impl Track {
 
         let podcast_data = PodcastTrackData {
             url: ep_url,
+            description: Some(ep.description.clone()),
+            downloaded: localfile.is_some(),
             localfile,
             image_url: ep.image_url.clone(),
         };
@@ -197,7 +231,8 @@ impl Track {
             inner: MediaTypes::Podcast(podcast_data),
             duration,
             title: Some(ep.title.clone()),
-            artist: None,
+            artist_display: None,
+            artist_list: None,
         })
     }
 
@@ -213,7 +248,8 @@ impl Track {
             duration: None,
             // will be fetched later, maybe consider storing a cache in the database?
             title: None,
-            artist: None,
+            artist_display: None,
+            artist_list: None,
         })
     }
 
@@ -262,6 +298,11 @@ impl Track {
         let track_data = TrackData {
             path,
             album: metadata.album,
+            genre: metadata.genre,
+
+            added_at: None,
+            last_played_at: None,
+
             file_type: metadata.file_type,
         };
 
@@ -269,7 +310,8 @@ impl Track {
             inner: MediaTypes::Track(track_data),
             duration: metadata.duration,
             title: metadata.title,
-            artist: metadata.artist,
+            artist_display: metadata.artist,
+            artist_list: metadata.artists,
         }
     }
 
@@ -288,7 +330,12 @@ impl Track {
 
     #[must_use]
     pub fn artist(&self) -> Option<&str> {
-        self.artist.as_deref()
+        self.artist_display.as_deref()
+    }
+
+    #[must_use]
+    pub(crate) fn artist_list(&self) -> Option<&[String]> {
+        self.artist_list.as_deref()
     }
 
     #[must_use]
