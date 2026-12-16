@@ -12,7 +12,6 @@ use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::config::v2::tui::theme::ThemeWrap;
 use termusiclib::config::{ServerOverlay, SharedServerSettings, SharedTuiSettings, TuiOverlay};
 use termusiclib::new_database::Database;
-use termusiclib::new_database::track_ops::TrackRead;
 use termusiclib::player::RunningStatus;
 use termusiclib::player::playlist_helpers::{PlaylistTrackSource, ScanPathRequest};
 use termusiclib::player::protobuf::queue::PlaylistState;
@@ -69,7 +68,7 @@ pub struct DatabaseWidgetData {
     /// Criteria Search results `(criteria -> this)`
     pub search_results: Vec<String>,
     /// Results of the critea results search `(criteria -> search_results -> this)`
-    pub search_tracks: Vec<TrackRead>,
+    pub search_tracks: Vec<Track>,
 }
 
 impl DatabaseWidgetData {

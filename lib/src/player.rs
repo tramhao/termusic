@@ -904,6 +904,40 @@ pub mod playlist_helpers {
         }
     }
 
+    impl From<crate::new_database::track_ops::TrackRead> for crate::track::Track {
+        fn from(value: crate::new_database::track_ops::TrackRead) -> Self {
+            use crate::track::{MediaTypes, TrackData};
+
+            let timestamp = |seconds: Option<u64>| {
+                seconds.and_then(|seconds| {
+                    std::time::SystemTime::UNIX_EPOCH
+                        .checked_add(std::time::Duration::from_secs(seconds))
+                })
+            };
+
+            Self {
+                inner: MediaTypes::Track(TrackData {
+                    path: value.as_pathbuf(),
+                    album: value.album.map(|album| album.title),
+                    genre: value.genre,
+                    added_at: timestamp(value.added_at),
+                    last_played_at: timestamp(value.last_played_at),
+                    file_type: None,
+                }),
+                duration: value.duration,
+                title: value.title,
+                artist_display: value.artist_display,
+                artist_list: Some(
+                    value
+                        .artists
+                        .into_iter()
+                        .map(|artist| artist.name)
+                        .collect(),
+                ),
+            }
+        }
+    }
+
     impl From<crate::track::Track> for protobuf::library::Track {
         fn from(value: crate::track::Track) -> Self {
             use protobuf::library::track::Type;
