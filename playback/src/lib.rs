@@ -19,7 +19,9 @@ pub use backends::{Backend, BackendSelect};
 use player_cmd::PlayerCmdSender;
 pub use playertrait::{MediaInfo, PlayerTrait, Speed, SpeedSigned, Volume, VolumeSigned};
 pub use runinfo::{RunInfo, TrackType};
-pub use server_trackloader::{TrackLoadActor, TrackLoadActorSender};
+pub use server_trackloader::{
+    ServerTrackLoadMsg, TrackLoadActor, TrackLoadActorSender, UncachedCallbackSender,
+};
 pub use track_cache::{SharedTrackCache, TrackCache};
 
 mod discord;

@@ -16,6 +16,9 @@ pub mod protobuf {
     pub mod stream {
         tonic::include_proto!("termusic.stream");
     }
+    pub mod library {
+        tonic::include_proto!("termusic.library");
+    }
     pub mod common {
         tonic::include_proto!("termusic.common");
     }
@@ -862,6 +865,112 @@ pub mod playlist_helpers {
                 id: unwrap_msg(value.id, "PlaylistPlaySpecificRequest.id").and_then(|v| {
                     PlaylistTrackSource::try_from(v).context("PlaylistPlaySpecificRequest.id")
                 })?,
+            })
+        }
+    }
+
+    impl From<crate::track::Track> for protobuf::library::Track {
+        fn from(value: crate::track::Track) -> Self {
+            use protobuf::library::track::Type;
+
+            let r#type = match value.inner() {
+                crate::track::MediaTypes::Track(track) => {
+                    Type::Music(protobuf::library::TrackMusic {
+                        path: track.path().to_string_lossy().into_owned(),
+                        album: track.album().unwrap_or_default().to_owned(),
+                        genre: track.genre().unwrap_or_default().to_owned(),
+                        added_at: track.added_at().map(Into::into),
+                        last_played_at: track.last_played_at().map(Into::into),
+                    })
+                }
+                crate::track::MediaTypes::Podcast(track) => {
+                    Type::Podcast(protobuf::library::TrackPodcast {
+                        ep_url: track.url().to_owned(),
+                        description: track.description().unwrap_or_default().to_owned(),
+                        downloaded: track.downloaded(),
+                        image_url: track.image_url().unwrap_or_default().to_owned(),
+                    })
+                }
+                crate::track::MediaTypes::Radio(track) => Type::Url(protobuf::library::TrackUrl {
+                    url: track.url().to_owned(),
+                }),
+            };
+
+            Self {
+                r#type: Some(r#type),
+                title: value.title().unwrap_or_default().to_owned(),
+                duration: value.duration().map(Into::into),
+                artist_display: value.artist().unwrap_or_default().to_owned(),
+                artist_list: value.artist_list().unwrap_or_default().to_vec(),
+            }
+        }
+    }
+
+    impl TryFrom<protobuf::library::Track> for crate::track::Track {
+        type Error = anyhow::Error;
+
+        fn try_from(value: protobuf::library::Track) -> Result<Self, Self::Error> {
+            use std::path::PathBuf;
+
+            use crate::track::{
+                MediaTypes, PodcastTrackData, RadioTrackData, Track, TrackData, TrackId,
+            };
+            use protobuf::library::track::Type;
+
+            let protobuf::library::Track {
+                r#type,
+                title,
+                duration,
+                artist_display,
+                artist_list,
+            } = value;
+            let r#type = unwrap_msg(r#type, "Track.type")?;
+
+            let inner = match r#type {
+                Type::Music(track) => {
+                    let path = PathBuf::from(track.path);
+                    TrackId::check_path(&path).context("TrackMusic.path")?;
+
+                    MediaTypes::Track(TrackData {
+                        path,
+                        album: (!track.album.is_empty()).then_some(track.album),
+                        genre: (!track.genre.is_empty()).then_some(track.genre),
+                        added_at: track
+                            .added_at
+                            .map(std::time::SystemTime::try_from)
+                            .transpose()
+                            .context("TrackMusic.added_at")?,
+                        last_played_at: track
+                            .last_played_at
+                            .map(std::time::SystemTime::try_from)
+                            .transpose()
+                            .context("TrackMusic.last_played_at")?,
+                        file_type: None,
+                    })
+                }
+                Type::Podcast(track) => {
+                    TrackId::check_podcast_url(&track.ep_url).context("TrackPodcast.ep_url")?;
+
+                    MediaTypes::Podcast(PodcastTrackData {
+                        url: track.ep_url,
+                        description: (!track.description.is_empty()).then_some(track.description),
+                        downloaded: track.downloaded,
+                        localfile: None,
+                        image_url: (!track.image_url.is_empty()).then_some(track.image_url),
+                    })
+                }
+                Type::Url(track) => {
+                    TrackId::check_url(&track.url).context("TrackUrl.url")?;
+                    MediaTypes::Radio(RadioTrackData { url: track.url })
+                }
+            };
+
+            Ok(Track {
+                inner,
+                duration: duration.map(Into::into),
+                title: (!title.is_empty()).then_some(title),
+                artist_display: (!artist_display.is_empty()).then_some(artist_display),
+                artist_list: (!artist_list.is_empty()).then_some(artist_list),
             })
         }
     }
