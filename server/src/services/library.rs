@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use termusiclib::{
     player::{
         playlist_helpers::PlaylistTrackSource,
-        protobuf::library::{RequestedTracks, TrackResponse, library_server::Library},
+        protobuf::library::{GetTrackResponse, RequestedTracks, library_server::Library},
     },
     track::TrackId,
 };
@@ -44,7 +44,7 @@ impl Library for LibraryService {
     async fn get_tracks(
         &self,
         request: Request<RequestedTracks>,
-    ) -> Result<Response<TrackResponse>, Status> {
+    ) -> Result<Response<GetTrackResponse>, Status> {
         let request = request.into_inner();
         debug!("Fetching requested tracks. Count: {}", request.tracks.len());
 
@@ -103,7 +103,7 @@ impl Library for LibraryService {
 
         let tracks = tracks.into_values().map(|v| (*v).clone().into()).collect();
 
-        let reply = TrackResponse { tracks };
+        let reply = GetTrackResponse { tracks };
 
         Ok(Response::new(reply))
     }

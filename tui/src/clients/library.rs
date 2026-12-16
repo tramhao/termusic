@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 use termusiclib::{
-    player::protobuf::library::{RequestedTracks, TrackResponse, library_client::LibraryClient},
+    player::protobuf::library::{GetTrackResponse, RequestedTracks, library_client::LibraryClient},
     track::TrackId,
 };
 use tonic::{Request, transport::Channel};
@@ -19,7 +19,7 @@ impl LibraryConsumer {
         Self { client }
     }
 
-    pub async fn get_tracks(&mut self, tracks: HashSet<TrackId>) -> Result<TrackResponse> {
+    pub async fn get_tracks(&mut self, tracks: HashSet<TrackId>) -> Result<GetTrackResponse> {
         let tracks = tracks
             .into_iter()
             .map(|v| v.as_track_source().into())

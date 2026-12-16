@@ -8,7 +8,7 @@ import "google/protobuf/timestamp.proto";
 // Due to this, it also handles database related operations.
 service Library {
   // Get basic server information.
-  rpc GetTracks(RequestedTracks) returns (TrackResponse);
+  rpc GetTracks(RequestedTracks) returns (GetTrackResponse);
 }
 
 // Request to resolve some TrackIds into full Track information.
@@ -22,7 +22,7 @@ message RequestedTracks {
 
 // A response containing resolved track information.
 // The response will only contain unique tracks.
-message TrackResponse {
+message GetTrackResponse {
   repeated Track tracks = 1;
 }
 
