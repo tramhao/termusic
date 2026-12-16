@@ -190,6 +190,21 @@ impl ServerRequestActor {
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Genre, results),
                 ));
             }
+            LibraryCmd::SearchPlaylists(path) => {
+                let results = self.library_client.search_playlists_database(path).await?;
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseSearchResults(SearchCriteria::Playlist, results),
+                ));
+            }
+            LibraryCmd::SearchDirectories(path) => {
+                let results = self
+                    .library_client
+                    .search_directories_database(path)
+                    .await?;
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseSearchResults(SearchCriteria::Directory, results),
+                ));
+            }
             LibraryCmd::SearchTracks {
                 criteria,
                 values,

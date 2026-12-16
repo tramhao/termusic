@@ -6,9 +6,12 @@ use termusiclib::{
         playlist_helpers::ScanPathRequest,
         protobuf::library::{
             GetTrackResponse, RequestedTracks, SearchAlbumDatabaseRequest,
-            SearchArtistDatabaseRequest, SearchDatabaseRequest, SearchGenreDatabaseRequest,
+            SearchArtistDatabaseRequest, SearchDatabaseRequest, SearchDirectoryDatabaseRequest,
+            SearchGenreDatabaseRequest, SearchPlaylistDatabaseRequest,
             library_client::LibraryClient, search_album_database_request,
-            search_artist_database_request, search_database_request, search_genre_database_request,
+            search_artist_database_request, search_database_request,
+            search_directory_database_request, search_genre_database_request,
+            search_playlist_database_request,
         },
     },
     track::{Track, TrackId},
@@ -82,6 +85,35 @@ impl LibraryConsumer {
         let response = self.client.search_genre_database(request).await?;
 
         Ok(response.into_inner().genres)
+    }
+
+    pub async fn search_playlists_database(&mut self, path: Option<String>) -> Result<Vec<String>> {
+        let query_by = match path {
+            Some(path) => search_playlist_database_request::QueryBy::Path(path),
+            None => search_playlist_database_request::QueryBy::All(true),
+        };
+        let request = Request::new(SearchPlaylistDatabaseRequest {
+            query_by: Some(query_by),
+        });
+        let response = self.client.search_playlist_database(request).await?;
+
+        Ok(response.into_inner().playlists)
+    }
+
+    pub async fn search_directories_database(
+        &mut self,
+        path: Option<String>,
+    ) -> Result<Vec<String>> {
+        let query_by = match path {
+            Some(path) => search_directory_database_request::QueryBy::Path(path),
+            None => search_directory_database_request::QueryBy::All(true),
+        };
+        let request = Request::new(SearchDirectoryDatabaseRequest {
+            query_by: Some(query_by),
+        });
+        let response = self.client.search_directory_database(request).await?;
+
+        Ok(response.into_inner().directories)
     }
 
     pub async fn search_tracks_database(
