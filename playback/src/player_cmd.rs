@@ -5,6 +5,7 @@ use termusiclib::{
         ChangeLoopMode, ChangeSpeed, ChangeVolume, SeekReq,
         playlist_helpers::{
             PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
+            ScanPathRequest,
         },
         protobuf::queue::{SortCriterion, SortDirection},
     },
@@ -150,4 +151,7 @@ pub enum PlayerCmd {
     PlaylistSort(SortCriterion, SortDirection),
     /// Remove tracks from the playlist which dont exist on disk anymore.
     PlaylistRemoveDeletedTracks,
+
+    /// Scan a path for the database.
+    ScanPath(ScanPathRequest),
 }

@@ -1,12 +1,33 @@
+use std::{
+    collections::HashSet,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
 use termusiclib::player::playlist_helpers::{
     PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
+    ScanPathRequest,
 };
-use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
+use termusiclib::player::protobuf::{
+    library::random_tracks_request,
+    queue::{SortCriterion, SortDirection},
+};
+use termusiclib::track::TrackId;
+
+use crate::ui::msg::{DatabaseTrackSearchAction, SearchCriteria};
+use tokio_util::sync::CancellationToken;
+
+/// Monotonic source for request IDs sent to the track-search RPC.
+static SEARCH_TRACKS_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Allocate a request ID for a `SearchTracksDatabase` RPC call.
+pub fn next_search_tracks_request_id() -> u64 {
+    SEARCH_TRACKS_REQUEST_ID.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 #[allow(clippy::doc_link_with_quotes)]
 /// Enum for Commands to send to the Services to send to the server.
 // This is completely different from playback's PlayerCmd, as the tui may need to handle stuff differently and not need all variants
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TuiCmd {
     TogglePause,
     // Play,
@@ -28,11 +49,12 @@ pub enum TuiCmd {
 
     CheckVersion,
     Playlist(PlaylistCmd),
+    Library(LibraryCmd),
     QuitServer,
 }
 
 /// Enum for Commands to send specificly for Playlist
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PlaylistCmd {
     PlaySpecific(PlaylistPlaySpecific),
     AddTrack(PlaylistAddTrack),
@@ -49,4 +71,54 @@ pub enum PlaylistCmd {
     /// Re-Request the playlist tracks and state
     #[allow(dead_code)] // replace with "expect" on 1.81 upgrade
     SelfReloadPlaylist,
+}
+
+/// A request for tracks managed by [`LibraryCmd::GetTracks`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackLoadRequest {
+    /// Load one track and optionally notify the currently-playing UI.
+    Track(TrackId, bool),
+    /// Refresh the set of tracks that are pinned.
+    Pinned(HashSet<TrackId>),
+    /// Load tracks for search without caching newly fetched data.
+    ///
+    /// Cancelling the token discards the in-flight response when possible.
+    Uncached(HashSet<TrackId>, CancellationToken),
+}
+
+/// Enum for Commands to send specificly for Library/Database interactions
+#[derive(Clone, Debug, PartialEq)]
+pub enum LibraryCmd {
+    /// Get fully loaded tracks from the server and route them according to the
+    /// supplied [`TrackLoadRequest`].
+    GetTracks(TrackLoadRequest),
+    /// Select random track IDs and route them to the playlist.
+    GetRandomTracks(random_tracks_request::Selection),
+    /// Scan a specific path in the database for track metadata.
+    /// This will not wait until the full scan has been completed.
+    ScanPath(ScanPathRequest),
+    /// Search artist names, or return all names when absent.
+    SearchArtists(Option<String>),
+    /// Search album names, or return all names when absent.
+    SearchAlbums(Option<String>),
+    /// Search genre names, or return all names when absent.
+    SearchGenres(Option<String>),
+    /// Search playlist paths, or return all paths when absent.
+    SearchPlaylists(Option<String>),
+    /// Search directory paths, or return all paths when absent.
+    SearchDirectories(Option<String>),
+    /// Search tracks for one or more values and route the combined result.
+    SearchTracks {
+        request_id: u64,
+        cancellation_token: CancellationToken,
+        criteria: SearchCriteria,
+        values: Vec<String>,
+        action: DatabaseTrackSearchAction,
+    },
+    /// Search all track metadata using a case-insensitive text query.
+    SearchAllTracks {
+        request_id: u64,
+        cancellation_token: CancellationToken,
+        text: String,
+    },
 }

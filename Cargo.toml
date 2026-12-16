@@ -90,6 +90,7 @@ viuer = "0.10.0"
 
 # only update prost and tonic major versions together
 prost = "0.14.4"
+prost-types = "0.14.1"
 tonic = "0.14.6"
 tonic-prost = "0.14.6"
 

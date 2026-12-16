@@ -11,10 +11,8 @@ use termusiclib::config::v2::tui::CoverArtProtocol;
 use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::config::v2::tui::theme::ThemeWrap;
 use termusiclib::config::{ServerOverlay, SharedServerSettings, SharedTuiSettings, TuiOverlay};
-use termusiclib::new_database::Database;
-use termusiclib::new_database::track_ops::TrackRead;
 use termusiclib::player::RunningStatus;
-use termusiclib::player::playlist_helpers::PlaylistTrackSource;
+use termusiclib::player::playlist_helpers::{PlaylistTrackSource, ScanPathRequest};
 use termusiclib::player::protobuf::queue::PlaylistState;
 use termusiclib::podcast::{Podcast, PodcastFeed, db::Database as DBPod};
 use termusiclib::songtag::SongTag;
@@ -32,22 +30,21 @@ use super::tui_cmd::TuiCmd;
 use crate::CombinedSettings;
 use crate::ui::ids::Id;
 use crate::ui::model::ports::stream_events::{PortStreamEvents, WrappedStreamEvents};
-use crate::ui::model::tmp_trackloader::TrackLoadActor;
 use crate::ui::model::youtube_options::YoutubeOptions;
 use crate::ui::msg::{ConfigEditorLayout, Msg, SearchCriteria};
+use crate::ui::server_req_actor::TuiCmdSender;
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
+use crate::ui::tui_cmd::LibraryCmd;
 #[cfg(all(feature = "cover-ueberzug", not(target_os = "windows")))]
 use crate::ui::ueberzug::UeInstance;
 pub use download_tracker::DownloadTracker;
 pub use playlist::TUIPlaylist;
 use termusiclib::track::TrackId;
-pub use tmp_trackloader::{TMPTrackLoadMsg, TrackLoadActorSender};
 pub use user_events::UserEvent;
 
 mod download_tracker;
 mod playlist;
 mod ports;
-mod tmp_trackloader;
 mod update;
 mod user_events;
 mod view;
@@ -70,7 +67,7 @@ pub struct DatabaseWidgetData {
     /// Criteria Search results `(criteria -> this)`
     pub search_results: Vec<String>,
     /// Results of the critea results search `(criteria -> search_results -> this)`
-    pub search_tracks: Vec<TrackRead>,
+    pub search_tracks: Vec<Track>,
 }
 
 impl DatabaseWidgetData {
@@ -163,7 +160,7 @@ pub struct Playback {
 }
 
 impl Playback {
-    fn new(cache: SharedTrackCache, tx: TrackLoadActorSender) -> Self {
+    fn new(cache: SharedTrackCache, tx: TuiCmdSender) -> Self {
         let playlist = Arc::new(RwLock::new(playlist::TUIPlaylist::new(tx)));
 
         Self {
@@ -367,7 +364,6 @@ pub struct Model {
 
     pub config_tui: SharedTuiSettings,
     pub config_server: SharedServerSettings,
-    pub db: Database,
 
     pub layout: TermusicLayout,
     pub dw: DatabaseWidgetData,
@@ -426,7 +422,7 @@ impl Model {
     #[allow(clippy::too_many_lines)]
     pub fn new(
         config: CombinedSettings,
-        cmd_to_server_tx: UnboundedSender<TuiCmd>,
+        cmd_to_server_tx: TuiCmdSender,
         stream_updates: WrappedStreamEvents,
     ) -> Self {
         let CombinedSettings {
@@ -457,7 +453,6 @@ impl Model {
 
         drop(config_tui_read);
 
-        let db = Database::new_default_path().expect("Open Library Database");
         let db_criteria = SearchCriteria::Artist;
         let terminal = Self::init_adapter().expect("Could not initialize terminal");
 
@@ -490,18 +485,7 @@ impl Model {
 
         let download_tracker = DownloadTracker::default();
 
-        let (tx_trackload, rx_trackload) = unbounded_channel();
-        let track_cache = TrackCache::new_shared(tx_trackload.clone());
-
-        let jh = TrackLoadActor::start_actor(
-            rx_trackload,
-            tx_to_main.clone(),
-            track_cache.clone(),
-            db_podcast.clone(),
-            // we just use the taskpool we have as a global cancel
-            taskpool.get_cancel_token(),
-        );
-        drop(jh);
+        let track_cache = TrackCache::new_shared(cmd_to_server_tx.downgrade());
 
         let mut model = Self {
             app,
@@ -516,7 +500,6 @@ impl Model {
             #[cfg(all(feature = "cover-ueberzug", not(target_os = "windows")))]
             ueberzug_instance,
             viuer_supported,
-            db,
             layout: TermusicLayout::TreeView,
             dw: DatabaseWidgetData {
                 criteria: db_criteria,
@@ -540,7 +523,7 @@ impl Model {
             tx_to_main,
             download_tracker,
             current_track_lyric: None,
-            playback: Playback::new(track_cache, tx_trackload),
+            playback: Playback::new(track_cache, cmd_to_server_tx.clone()),
             cmd_to_server_tx,
             xywh,
         };
@@ -597,17 +580,23 @@ impl Model {
     }
 
     /// Trigger a database scan for all music roots.
-    fn scan_all_music_roots(&self) {
-        let config_server = self.config_server.read();
-        for dir in &config_server.settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
+    fn scan_all_music_roots(&mut self) {
+        let dirs = self
+            .config_server
+            .read()
+            .settings
+            .player
+            .music_dirs
+            .iter()
+            .map(|path| shellexpand::path::tilde(path).into_owned())
+            .collect::<Vec<_>>();
 
-            if let Err(err) = self.db.scan_path(&absolute_dir, &config_server, false) {
-                error!(
-                    "Error scanning path {:#?}: {err:#?}",
-                    absolute_dir.display()
-                );
-            }
+        for dir in dirs {
+            self.command(TuiCmd::Library(LibraryCmd::ScanPath(ScanPathRequest {
+                path: dir,
+                recursive: true,
+                replace: false,
+            })));
         }
     }
 

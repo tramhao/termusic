@@ -9,6 +9,8 @@ use parking_lot::{Mutex, RwLock};
 use termusiclib::config::v2::server::config_extra::ServerConfigVersionedDefaulted;
 use termusiclib::config::v2::server::{ComProtocol, ScanDepth, StartupState};
 use termusiclib::config::{ServerOverlay, SharedServerSettings, new_shared_server_settings};
+use termusiclib::new_database::Database;
+use termusiclib::player::protobuf::library::library_server::LibraryServer;
 use termusiclib::player::protobuf::player::player_control_server::PlayerControlServer;
 use termusiclib::player::protobuf::player::{GetProgressResponse, PlayerTime};
 use termusiclib::player::protobuf::queue::queue_control_server::QueueControlServer;
@@ -41,7 +43,8 @@ use tonic::transport::Server;
 
 use crate::connection::{ActiveConnectionData, ActiveConnections, tcp_stream};
 use crate::services::{
-    PlayerControlService, QueueControlService, ServerControlService, StreamEventsService,
+    LibraryService, PlayerControlService, QueueControlService, ServerControlService,
+    StreamEventsService,
 };
 
 mod cli;
@@ -115,6 +118,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 #[tokio::main]
 async fn actual_main() -> Result<()> {
     let args = cli::Args::parse();
@@ -152,6 +156,7 @@ async fn actual_main() -> Result<()> {
 
     let db_path = get_app_config_path().with_context(|| "failed to get podcast db path.")?;
 
+    let db = Database::new_default_path().context("Library v2 database")?;
     let db_podcast = DBPod::new(&db_path).with_context(|| "error connecting to podcast db.")?;
 
     let config = new_shared_server_settings(config);
@@ -183,6 +188,12 @@ async fn actual_main() -> Result<()> {
         PlayerControlService::new(cmd_tx.clone(), config.clone(), run_info.clone());
     let queue_ctrl_svc = QueueControlService::new(cmd_tx.clone(), config.clone(), playlist.clone());
     let stream_svc = StreamEventsService::new(stream_tx.clone());
+    let library_svc = LibraryService::new(
+        cmd_tx.clone(),
+        track_loader_tx.clone(),
+        db.clone(),
+        config.clone(),
+    );
     let playerstats = player_ctrl_svc.player_stats.clone();
 
     let cmd_tx_ctrlc = cmd_tx.clone();
@@ -203,6 +214,7 @@ async fn actual_main() -> Result<()> {
         player_ctrl_svc,
         queue_ctrl_svc,
         stream_svc,
+        library_svc,
         service_cancel_token.clone(),
     )
     .await?;
@@ -229,6 +241,7 @@ async fn actual_main() -> Result<()> {
                 run_info,
                 &active_connections_data,
                 db_podcast,
+                db,
                 track_cache,
                 track_loader_tx,
             );
@@ -297,6 +310,7 @@ async fn start_service(
     player_ctrl_svc: PlayerControlService,
     queue_ctrl_svc: QueueControlService,
     stream_svc: StreamEventsService,
+    library_svc: LibraryService,
     cancel_token: CancellationToken,
 ) -> Result<(
     JoinHandle<Result<(), tonic::transport::Error>>,
@@ -305,6 +319,7 @@ async fn start_service(
     let protocol = config.read().settings.com.protocol;
 
     let server_ctrl_svc = ServerControlServer::new(server_ctrl_svc);
+    let library_svc = LibraryServer::new(library_svc);
     let player_ctrl_svc = PlayerControlServer::new(player_ctrl_svc);
     let queue_ctrl_svc = QueueControlServer::new(queue_ctrl_svc);
     let stream_svc = StreamEventsServer::new(stream_svc);
@@ -321,6 +336,7 @@ async fn start_service(
                     .add_service(player_ctrl_svc)
                     .add_service(queue_ctrl_svc)
                     .add_service(stream_svc)
+                    .add_service(library_svc)
                     .serve_with_incoming_shutdown(tcp_stream, cancel_token.cancelled_owned()),
             )
         }
@@ -337,6 +353,7 @@ async fn start_service(
                     .add_service(player_ctrl_svc)
                     .add_service(queue_ctrl_svc)
                     .add_service(stream_svc)
+                    .add_service(library_svc)
                     .serve_with_incoming_shutdown(uds_stream, cancel_token.cancelled_owned()),
             )
         }
@@ -363,6 +380,7 @@ fn player_loop(
     run_info: SharedRunInfo,
     active_connections_data: &ActiveConnections,
     db_podcast: DBPod,
+    db: Database,
     track_cache: SharedTrackCache,
     track_loader_tx: TrackLoadActorSender,
 ) -> Result<()> {
@@ -374,6 +392,7 @@ fn player_loop(
         playlist,
         run_info,
         db_podcast,
+        db,
         track_cache,
         track_loader_tx,
     )?;
@@ -676,6 +695,15 @@ fn player_loop(
             }
             PlayerCmd::TrackDataReady(track) => {
                 let _ = player.handle_loaded_current_track(track);
+            }
+
+            PlayerCmd::ScanPath(req) => {
+                if let Err(err) = player
+                    .db
+                    .scan_path(&req.path, &player.config.read(), req.replace)
+                {
+                    error!("Failed to scan path: {err}");
+                }
             }
         }
 

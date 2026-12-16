@@ -1,0 +1,220 @@
+syntax = "proto3";
+package termusic.library;
+
+import "common.proto";
+import "google/protobuf/timestamp.proto";
+
+// Interface to work with tracks, request their data and update them.
+// Due to this, it also handles database related operations.
+service Library {
+  // Resolve track IDs into full track information.
+  rpc GetTracks(RequestedTracks) returns (GetTrackResponse);
+  // Select random tracks, either individually or as one complete album.
+  rpc GetRandomTracks(RandomTracksRequest) returns (RandomTracksResponse);
+
+  // Scan a specific path in the database for track metadata.
+  // This function will not wait until the full scan has been done!
+  rpc ScanPathDatabase(ScanPathDatabaseRequest) returns (common.Empty);
+  // Search the database for artists.
+  rpc SearchArtistDatabase(SearchArtistDatabaseRequest) returns (SearchArtistDatabaseResponse);
+  // Search the database for albums.
+  rpc SearchAlbumDatabase(SearchAlbumDatabaseRequest) returns (SearchAlbumDatabaseResponse);
+  // Search the database for genres.
+  rpc SearchGenreDatabase(SearchGenreDatabaseRequest) returns (SearchGenreDatabaseResponse);
+  // Search configured music directories for playlists.
+  rpc SearchPlaylistDatabase(SearchPlaylistDatabaseRequest) returns (SearchPlaylistDatabaseResponse);
+  // Search the database for directories containing tracks.
+  rpc SearchDirectoryDatabase(SearchDirectoryDatabaseRequest) returns (SearchDirectoryDatabaseResponse);
+  // Search the database for tracks.
+  rpc SearchTracksDatabase(SearchDatabaseRequest) returns (SearchDatabaseResponse);
+}
+
+// Request to resolve some TrackIds into full Track information.
+// The requested Ids should be unique.
+message RequestedTracks {
+  // Force resolving from disk, instead of using database cache.
+  // bool force_disk = 2;
+
+  repeated common.TrackId tracks = 1;
+}
+
+// A response containing resolved track information.
+// The response will only contain unique tracks.
+message GetTrackResponse {
+  repeated Track tracks = 1;
+}
+
+// Select a random set of tracks from the library.
+message RandomTracksRequest {
+  oneof selection {
+    RandomTrackSelection tracks = 1;
+    RandomAlbumSelection album = 2;
+  }
+}
+
+// Select unique individual tracks from across the library.
+message RandomTrackSelection {
+  uint32 quantity = 1;
+}
+
+// Select complete random albums until at least this many tracks are returned.
+message RandomAlbumSelection {
+  uint32 total_tracks = 1;
+}
+
+// Track identifiers selected by a random library query.
+message RandomTracksResponse {
+  repeated common.TrackId tracks = 1;
+}
+
+message Track {
+  oneof type {
+    TrackMusic music = 1;
+    TrackPodcast podcast = 2;
+    TrackUrl url = 3;
+  }
+
+  string title = 4;
+  // optional
+  common.Duration duration = 5;
+
+  string artist_display = 6;
+  // A list of artists already separated, in the order they appear in "artist_display".
+  repeated string artist_list = 7;
+}
+
+// A representation of a local music track file.
+message TrackMusic {
+  string path = 1;
+
+  string album = 5;
+  string genre = 8;
+  
+  google.protobuf.Timestamp added_at = 6;
+  google.protobuf.Timestamp last_played_at = 7;
+}
+
+// A representation of a podcast episode track.
+message TrackPodcast {
+  string ep_url = 1;
+
+  string description = 3;
+
+  bool downloaded = 4;
+  string image_url = 5;
+}
+
+// A representation of a generic url track, like radio.
+message TrackUrl {
+  string url = 1;
+}
+
+// Ask to scan a specific path in the database for tracks.
+message ScanPathDatabaseRequest {
+  string path = 1;
+
+  // If the given path is a directory and this is enabled, all subdirectories will be scanned recursively.
+  bool recursive = 2;
+  // If this is enabled, existing entries in the database will be overwritten.
+  bool replace = 3;
+}
+
+// Search the database for artists, either get all, or by full / partial name.
+message SearchArtistDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string name = 2;
+  }
+}
+
+// All the found artists.
+message SearchArtistDatabaseResponse {
+  repeated string artists = 1;
+}
+
+// Search the database for albums, either get all, or by full / partial name.
+message SearchAlbumDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string name = 2;
+  }
+}
+
+// All the found albums.
+message SearchAlbumDatabaseResponse {
+  repeated string albums = 1;
+}
+
+// Search the database for genres, either get all, or by full / partial name.
+message SearchGenreDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string name = 2;
+  }
+}
+
+// All the found genres.
+message SearchGenreDatabaseResponse {
+  repeated string genres = 1;
+}
+
+// Search for tracks by artist, album, genre, playlist path, or directory path.
+message SearchDatabaseRequest {
+  // Client-provided identifier echoed in the response to identify stale results.
+  uint64 request_id = 8;
+
+  oneof query_by {
+    bool all = 1;
+
+    string artist = 2;
+    string album = 3;
+    string genre = 4;
+
+    // The playlist option does not quite work like the others,
+    // as it reads the given path as a playlist file, and resolves all the tracks within; NOT via database.
+    string playlist = 5;
+    string directory = 6;
+
+    // Case-insensitive substring search across track title, album, and artist.
+    string text = 7;
+  }
+}
+
+// Search for playlists, either get all, or by full / partial path.
+message SearchPlaylistDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string path = 2;
+  }
+}
+
+// All the found playlist paths.
+message SearchPlaylistDatabaseResponse {
+  repeated string playlists = 1;
+}
+
+// Search the database for directories, either get all, or by full / partial path.
+message SearchDirectoryDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string path = 2;
+  }
+}
+
+// All the found directory paths.
+message SearchDirectoryDatabaseResponse {
+  repeated string directories = 1;
+}
+
+// All the found tracks.
+message SearchDatabaseResponse {
+  repeated Track tracks = 1;
+
+  // The request identifier supplied by the client.
+  uint64 request_id = 2;
+}

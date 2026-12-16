@@ -1,19 +1,38 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Collect all proto files recursively from the given directory.
+/// Returns a sorted list of all `.proto` files found.
+/// And emit `cargo:rerun-if-changed` instructions for each `.proto` file found.
+///
+/// We need to do this as `tonic_prost_build` does not emit those instructions,
+/// and we need to explicitly pass every file to be compiled instead of a directory.
+fn collect_proto_files(directory: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+
+    for entry in std::fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            files.extend(collect_proto_files(&path)?);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "proto")
+        {
+            println!("cargo::rerun-if-changed={}", path.display());
+            files.push(path);
+        }
+    }
+
+    files.sort();
+    Ok(files)
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let include_dir = Path::new("./proto").to_owned();
+    let include_dir = PathBuf::from("proto");
 
-    let files = [
-        include_dir.join("server.proto"),
-        include_dir.join("player.proto"),
-        include_dir.join("queue.proto"),
-        include_dir.join("stream.proto"),
-    ];
-
-    // it seems like neither tonic_prost_build nor prost currently emit reurn instructions
+    // Watching the directory detects newly added and removed proto files.
     println!("cargo::rerun-if-changed={}", include_dir.display());
+    let files = collect_proto_files(&include_dir)?;
 
-    // We currently need to define every single file due to https://github.com/tokio-rs/prost/issues/469
     tonic_prost_build::configure().compile_protos(&files, &[include_dir])?;
 
     Ok(())

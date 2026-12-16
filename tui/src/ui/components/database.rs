@@ -1,14 +1,15 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use anyhow::Result;
 use either::Either;
+use parking_lot::Mutex;
 use termusiclib::config::SharedTuiSettings;
 use termusiclib::config::v2::tui::keys::Keys;
-use termusiclib::new_database::track_ops::TrackRead;
-use termusiclib::new_database::{album_ops, artist_ops, track_ops};
-use termusiclib::utils::{is_playlist, playlist_get_vec};
+use termusiclib::track::Track;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tui_realm_stdlib::components::List;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::command::{Cmd, CmdResult, Direction, Position};
@@ -24,11 +25,33 @@ use tuirealm::state::{State, StateValue};
 
 use super::popups::{YNConfirm, YNConfirmStyle};
 use crate::ui::Model;
-use crate::ui::components::popups::general_search::{build_table, update_search};
+use crate::ui::components::popups::general_search::build_table;
 use crate::ui::ids::Id;
 use crate::ui::model::UserEvent;
-use crate::ui::msg::{DBMsg, GSMsg, Msg, SearchCriteria};
+use crate::ui::msg::{DBMsg, DatabaseTrackSearchAction, GSMsg, Msg, SearchCriteria};
+use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd, next_search_tracks_request_id};
 use crate::ui::utils::STYLE_REMOVE_REVERSE;
+use termusiclib::player::playlist_helpers::PlaylistAddTrack;
+
+/// Delay before sending global searches, allowing additional keystrokes to replace them.
+const GLOBAL_SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// Latest global track-search request whose response may update the popup.
+static LATEST_GLOBAL_SEARCH_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+/// Cancellation token for the current debounced or in-flight global track search.
+static GLOBAL_SEARCH_CANCELLATION: Mutex<Option<DropGuard>> = Mutex::new(None);
+/// Latest criteria track-search request whose response may populate the track list.
+static LATEST_TRACK_SEARCH_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+/// Cancellation token for the current criteria track-search request.
+static TRACK_SEARCH_CANCELLATION: Mutex<Option<DropGuard>> = Mutex::new(None);
+
+/// Cancel and replace the token stored in `slot` for a new search request.
+fn replace_search_cancellation(slot: &Mutex<Option<DropGuard>>) -> CancellationToken {
+    let token = CancellationToken::new();
+    let mut current = slot.lock();
+    let _ = current.insert(token.clone().drop_guard());
+    token
+}
 
 /// Helper trait to accomedate mutable access to `self` while also allowing access to other `self` properties for [`common_list_movement`].
 trait OnKeyDB {
@@ -509,9 +532,8 @@ impl Model {
 
         for (idx, record) in self.dw.search_tracks.iter().enumerate() {
             let name = record
-                .title
-                .as_ref()
-                .map_or_else(|| record.file_stem.to_string_lossy(), Cow::from);
+                .title()
+                .map_or_else(|| record.id_str(), Cow::Borrowed);
 
             lines.push(PropValue::TextLine(LineStatic::from(format!(
                 "{} {name}",
@@ -582,283 +604,130 @@ impl Model {
         // self.playlist_update_title();
     }
 
-    /// Update [`DBListSearchResult`] by querying the database or getting all playlists.
+    /// Update [`DBListSearchResult`] by requesting library values from the server.
     pub fn database_update_search_results(&mut self) {
-        let mut res = match self.dw.criteria {
-            SearchCriteria::Playlist => self.database_get_playlist(),
-            SearchCriteria::Artist => {
-                let mut result = Vec::new();
-                let all_artists = artist_ops::get_all_artists(
-                    &self.db.get_connection(),
-                    artist_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_artists) = all_artists {
-                    result.extend(all_artists.into_iter().map(|v| v.name));
-                }
-
-                result
-            }
-            SearchCriteria::Album => {
-                let mut result = Vec::new();
-                let all_albums = album_ops::get_all_albums(
-                    &self.db.get_connection(),
-                    album_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_albums) = all_albums {
-                    result.extend(all_albums.into_iter().map(|v| v.title));
-                }
-
-                result
-            }
-            SearchCriteria::Genre => {
-                let mut result = Vec::new();
-                let all_genres = track_ops::all_distinct_genres(&self.db.get_connection());
-                if let Ok(all_genres) = all_genres {
-                    result.extend(all_genres);
-                }
-
-                result
-            }
-            SearchCriteria::Directory => {
-                let mut result = Vec::new();
-                let all_dirs = track_ops::all_distinct_directories(&self.db.get_connection());
-                if let Ok(all_dirs) = all_dirs {
-                    result.extend(all_dirs);
-                }
-
-                result
-            }
+        let cmd = match self.dw.criteria {
+            SearchCriteria::Artist => LibraryCmd::SearchArtists(None),
+            SearchCriteria::Album => LibraryCmd::SearchAlbums(None),
+            SearchCriteria::Genre => LibraryCmd::SearchGenres(None),
+            SearchCriteria::Playlist => LibraryCmd::SearchPlaylists(None),
+            SearchCriteria::Directory => LibraryCmd::SearchDirectories(None),
         };
 
-        res.sort_by(|a, b| alphanumeric_sort::compare_str(a, b));
+        self.dw.search_results.clear();
+        self.dw.search_tracks.clear();
+        self.database_sync_results();
+        self.database_sync_tracks_results();
+        self.command(TuiCmd::Library(cmd));
+    }
 
-        self.dw.search_results = res;
+    /// Apply asynchronous search results if the selected criteria have not changed.
+    pub fn database_apply_search_results(
+        &mut self,
+        criteria: SearchCriteria,
+        mut results: Vec<String>,
+    ) {
+        if self.dw.criteria != criteria {
+            return;
+        }
+
+        results.sort_by(|a, b| alphanumeric_sort::compare_str(a, b));
+        self.dw.search_results = results;
         self.database_sync_results();
         self.app.active(&Id::DBListSearchResult).ok();
     }
 
-    /// Scan all Music Roots for all playlists.
-    fn database_get_playlist(&self) -> Vec<String> {
-        let mut vec = Vec::new();
-
-        for dir in &self.config_server.read().settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
-
-            let all_items = walkdir::WalkDir::new(absolute_dir).follow_links(true);
-            for record in all_items
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|p| is_playlist(p.path()))
-            {
-                let full_path_name = record.path().to_string_lossy().to_string();
-                vec.push(full_path_name);
-            }
+    /// Request tracks for the selected criteria values from the server.
+    fn database_request_tracks(&mut self, values: Vec<String>, action: DatabaseTrackSearchAction) {
+        let request_id = next_search_tracks_request_id();
+        let mut cancellation_token = CancellationToken::new();
+        if action == DatabaseTrackSearchAction::Populate {
+            LATEST_TRACK_SEARCH_REQUEST_ID.store(request_id, Ordering::Relaxed);
+            cancellation_token = replace_search_cancellation(&TRACK_SEARCH_CANCELLATION);
         }
-
-        vec
+        self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
+            request_id,
+            cancellation_token,
+            criteria: self.dw.criteria,
+            values,
+            action,
+        }));
     }
 
-    /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.
-    fn database_search_playlist(&mut self, playlist_path: &str) -> Option<Vec<TrackRead>> {
-        let path = Path::new(playlist_path);
-
-        let lines = match playlist_get_vec(path) {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve playlist: {err}");
-                return None;
-            }
-        };
-
-        let mut result = Vec::with_capacity(lines.len());
-        let conn = self.db.get_connection();
-        for item in lines {
-            let path = Path::new(&item);
-            // TODO: do we really need to lookup each value in a playlist in the database first?
-            let track = track_ops::get_track_from_path(&conn, path);
-            if let Ok(i) = track {
-                result.push(i);
-            }
-        }
-
-        if result.is_empty() {
-            return None;
-        }
-
-        Some(result)
-    }
-
-    /// Assemble a list of tracks for the [`Artist`](SearchCriteria::Artist) search criteria.
-    fn database_search_artist(&mut self, artist: &str) -> Option<Vec<TrackRead>> {
-        let conn = self.db.get_connection();
-        let artist = artist_ops::get_artist(&conn, artist);
-
-        let artist = match artist {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve artists: {err}");
-                return None;
-            }
-        };
-
-        let Ok(mut result) =
-            track_ops::get_tracks_from_artist(&conn, &artist.name, track_ops::RowOrdering::IdAsc)
-        else {
-            return None;
-        };
-
-        if result.is_empty() {
-            return None;
-        }
-
-        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
-
-        Some(result)
-    }
-
-    /// Assemble a list of tracks for the [`Album`](SearchCriteria::Album) search criteria.
-    fn database_search_album(&mut self, album: &str) -> Option<Vec<TrackRead>> {
-        let mut result = Vec::new();
-        let conn = self.db.get_connection();
-        let all_albums = album_ops::get_albums_by_name(&conn, album, album_ops::RowOrdering::IdAsc);
-
-        let all_albums = match all_albums {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve albums: {err}");
-                return None;
-            }
-        };
-
-        for album in all_albums {
-            let all_tracks = track_ops::get_tracks_from_album(
-                &conn,
-                &album.title,
-                &album.artist_display,
-                track_ops::RowOrdering::IdAsc,
-            );
-            if let Ok(all_tracks) = all_tracks {
-                result.extend(all_tracks);
-            }
-        }
-
-        if result.is_empty() {
-            return None;
-        }
-
-        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
-
-        Some(result)
-    }
-
-    /// Assemble a list of tracks for the [`Genre`](SearchCriteria::Genre) search criteria.
-    fn database_search_genre(&mut self, genre: &str) -> Option<Vec<TrackRead>> {
-        let conn = self.db.get_connection();
-        let all_tracks = if genre == "[unknown]" {
-            track_ops::get_tracks_from_genre(&conn, None, track_ops::RowOrdering::IdAsc)
-        } else {
-            track_ops::get_tracks_from_genre(&conn, Some(genre), track_ops::RowOrdering::IdAsc)
-        };
-
-        let mut result = match all_tracks {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve tracks: {err}");
-                return None;
-            }
-        };
-
-        if result.is_empty() {
-            return None;
-        }
-
-        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
-
-        Some(result)
-    }
-
-    /// Assemble a list of tracks for the [`Directory`](SearchCriteria::Directory) search criteria.
-    fn database_search_directory(&mut self, directory_path: &str) -> Option<Vec<TrackRead>> {
-        let conn = self.db.get_connection();
-        let dir = Path::new(directory_path);
-        let all_tracks =
-            track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
-
-        let mut result = match all_tracks {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve tracks: {err}");
-                return None;
-            }
-        };
-
-        if result.is_empty() {
-            return None;
-        }
-
-        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
-
-        Some(result)
-    }
-
-    /// Find all tracks for the given [`criteria`](SearchCriteria) which matches `val`.
-    ///
-    /// Or for the [`Playlist`](SearchCriteria::Playlist) case, `val` is the path of the playlist.
-    ///
-    /// Returns [`None`] if no tracks match the given criteria or an error occurs during retrieval.
-    pub fn database_get_tracks_by_criteria(
-        &mut self,
-        criteria: SearchCriteria,
-        val: &str,
-    ) -> Option<Vec<TrackRead>> {
-        match criteria {
-            SearchCriteria::Playlist => self.database_search_playlist(val),
-            SearchCriteria::Artist => self.database_search_artist(val),
-            SearchCriteria::Album => self.database_search_album(val),
-            SearchCriteria::Genre => self.database_search_genre(val),
-            SearchCriteria::Directory => self.database_search_directory(val),
-        }
-    }
-
-    /// Update view `Tracks` by populating it with items from the selected `Result`(view) index.
+    /// Update view `Tracks` with the selected `Result` value.
     pub fn database_update_search_tracks(&mut self, index: usize) {
         let Some(at_index) = self.dw.search_results.get(index).cloned() else {
             return;
         };
 
-        self.dw.search_tracks = self
-            .database_get_tracks_by_criteria(self.dw.criteria, &at_index)
-            .unwrap_or_default();
-
+        self.dw.search_tracks.clear();
         self.database_sync_tracks_results();
-        self.app.active(&Id::DBListSearchTracks).ok();
+        self.database_request_tracks(vec![at_index], DatabaseTrackSearchAction::Populate);
+    }
+
+    /// Add tracks without requiring the local database representation.
+    pub fn database_add_tracks(&mut self, tracks: &[Track]) {
+        let sources = tracks.iter().map(Track::as_track_source).collect();
+        let playlist_len = self.playback.playlist.read().len();
+        self.command(TuiCmd::Playlist(PlaylistCmd::AddTrack(
+            PlaylistAddTrack::new_vec(u64::try_from(playlist_len).unwrap(), sources),
+        )));
+    }
+
+    /// Apply tracks returned by the server.
+    pub fn database_apply_track_search_results(
+        &mut self,
+        request_id: u64,
+        criteria: SearchCriteria,
+        action: DatabaseTrackSearchAction,
+        tracks: Vec<Track>,
+    ) {
+        if action == DatabaseTrackSearchAction::Populate
+            && (criteria != self.dw.criteria
+                || request_id != LATEST_TRACK_SEARCH_REQUEST_ID.load(Ordering::Relaxed))
+        {
+            return;
+        }
+
+        match action {
+            DatabaseTrackSearchAction::Populate => {
+                let mut tracks = tracks;
+                tracks.sort_by(|a, b| {
+                    alphanumeric_sort::compare_path(
+                        a.path().expect("music track has a path"),
+                        b.path().expect("music track has a path"),
+                    )
+                });
+                self.dw.search_tracks = tracks;
+                self.database_sync_tracks_results();
+                self.app.active(&Id::DBListSearchTracks).ok();
+            }
+            DatabaseTrackSearchAction::AddToPlaylist => {
+                trace!("Slow section stop: handing over tracks");
+                self.database_add_tracks(&tracks);
+            }
+        }
+    }
+
+    /// Add one database result to the playlist.
+    pub fn database_add_result(&mut self, index: usize) {
+        let Some(value) = self.dw.search_results.get(index).cloned() else {
+            return;
+        };
+
+        self.database_request_tracks(vec![value], DatabaseTrackSearchAction::AddToPlaylist);
     }
 
     /// Add all Results (from view `Result`) to the playlist.
     pub fn database_add_all_results(&mut self) {
         let _ = self.umount_results_add_confirm_database();
         if !self.dw.search_results.is_empty() {
-            // make sure we only add each track once
-            let mut unique = HashSet::new();
-            let mut tracks = Vec::new();
-            // clone once instead every value in every iteration
             let search_results = self.dw.search_results.clone();
 
-            // With a big library (~9k tracks) this section is pretty slow.
-            // Currently at about 20 seconds; in that time the TUI is not responsive.
+            // Looking up every result can be expensive for large libraries. Remote queries stay
+            // asynchronous so the TUI remains responsive while the server resolves all tracks.
             trace!("Slow section start: database lookup");
-            for result in search_results {
-                if let Some(res) = self.database_get_tracks_by_criteria(self.dw.criteria, &result) {
-                    for track in res {
-                        if unique.insert(track.id) {
-                            tracks.push(track);
-                        }
-                    }
-                }
-            }
-
-            trace!("Slow section stop: handing over tracks");
-            self.playlist_add_all_from_db(&tracks);
+            self.database_request_tracks(search_results, DatabaseTrackSearchAction::AddToPlaylist);
         }
     }
 
@@ -906,15 +775,38 @@ impl Model {
     }
 
     pub fn database_update_search(&mut self, input: &str) {
-        let mut db_tracks = Vec::new();
-        let all_tracks =
-            track_ops::get_all_tracks(&self.db.get_connection(), track_ops::RowOrdering::IdAsc);
-        if let Ok(all_tracks) = all_tracks {
-            db_tracks = all_tracks;
+        let request_id = next_search_tracks_request_id();
+        LATEST_GLOBAL_SEARCH_REQUEST_ID.store(request_id, Ordering::Relaxed);
+        let cancellation_token = replace_search_cancellation(&GLOBAL_SEARCH_CANCELLATION);
+        let task_token = cancellation_token.clone();
+        let sender = self.cmd_to_server_tx.clone();
+        let text = input.to_owned();
+
+        tokio::spawn(async move {
+            tokio::select! {
+                () = task_token.cancelled() => return,
+                () = tokio::time::sleep(GLOBAL_SEARCH_DEBOUNCE) => {}
+            }
+
+            let _ = sender.send(TuiCmd::Library(LibraryCmd::SearchAllTracks {
+                request_id,
+                cancellation_token,
+                text,
+            }));
+        });
+    }
+
+    /// Apply globally searched tracks if they belong to the latest request.
+    pub fn database_apply_global_search_results(&mut self, request_id: u64, tracks: &[Track]) {
+        let latest = LATEST_GLOBAL_SEARCH_REQUEST_ID.load(Ordering::Relaxed);
+        if request_id != latest {
+            debug!(
+                "Ignoring global search results for request_id {request_id}; latest is {latest}"
+            );
+            return;
         }
 
-        let filtered_music = update_search(&db_tracks, input);
-        self.general_search_update_show(build_table(filtered_music, &self.config_tui));
+        self.general_search_update_show(build_table(tracks.iter(), &self.config_tui));
     }
 
     /// Mount the [`AddAlbumConfirm`] popup.

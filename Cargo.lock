@@ -5357,7 +5357,6 @@ dependencies = [
  "percent-encoding",
  "pinyin",
  "pretty_assertions",
- "rand 0.10.1",
  "regex",
  "reqwest",
  "sanitize-filename",
@@ -5410,6 +5409,7 @@ dependencies = [
  "parking_lot",
  "pretty_assertions",
  "prost",
+ "prost-types",
  "quick-xml 0.40.1",
  "rand 0.10.1",
  "regex",
@@ -5487,12 +5487,14 @@ dependencies = [
  "log",
  "parking_lot",
  "serde",
+ "shellexpand",
  "termusic-lib",
  "termusic-playback",
  "tokio",
  "tokio-stream",
  "tokio-util",
  "tonic",
+ "walkdir",
 ]
 
 [[package]]
