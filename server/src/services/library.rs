@@ -355,8 +355,9 @@ impl Library for LibraryService {
         &self,
         request: Request<SearchDatabaseRequest>,
     ) -> Result<Response<SearchDatabaseResponse>, Status> {
+        let request = request.into_inner();
+        let request_id = request.request_id;
         let query_by = request
-            .into_inner()
             .query_by
             .ok_or_else(|| Status::invalid_argument("Missing track search query"))?;
 
@@ -443,7 +444,7 @@ impl Library for LibraryService {
             })
             .await?;
 
-        Ok(Response::new(SearchDatabaseResponse { tracks }))
+        Ok(Response::new(SearchDatabaseResponse { tracks, request_id }))
     }
 
     async fn search_playlist_database(

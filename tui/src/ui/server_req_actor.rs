@@ -211,22 +211,24 @@ impl ServerRequestActor {
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Directory, results),
                 ));
             }
-            LibraryCmd::SearchAllTracks(text) => {
-                let tracks = self
+            LibraryCmd::SearchAllTracks { request_id, text } => {
+                let (request_id, tracks) = self
                     .library_client
-                    .search_tracks_database(QueryBy::Text(text))
+                    .search_tracks_database(request_id, QueryBy::Text(text))
                     .await?;
                 self.send_response(Msg::ServerReqResponse(
-                    ServerReqResponse::DatabaseGlobalSearchResults(tracks),
+                    ServerReqResponse::DatabaseGlobalSearchResults { request_id, tracks },
                 ));
             }
             LibraryCmd::SearchTracks {
+                request_id,
                 criteria,
                 values,
                 action,
             } => {
                 let mut tracks = Vec::new();
                 let mut unique = HashSet::new();
+                let mut response_request_id = request_id;
                 for value in values {
                     let query = match criteria {
                         SearchCriteria::Artist => QueryBy::Artist(value),
@@ -235,14 +237,24 @@ impl ServerRequestActor {
                         SearchCriteria::Playlist => QueryBy::Playlist(value),
                         SearchCriteria::Directory => QueryBy::Directory(value),
                     };
-                    for track in self.library_client.search_tracks_database(query).await? {
+                    let (returned_id, found_tracks) = self
+                        .library_client
+                        .search_tracks_database(request_id, query)
+                        .await?;
+                    response_request_id = returned_id;
+                    for track in found_tracks {
                         if unique.insert(track.as_trackid()) {
                             tracks.push(track);
                         }
                     }
                 }
                 self.send_response(Msg::ServerReqResponse(
-                    ServerReqResponse::DatabaseTrackSearchResults(criteria, action, tracks),
+                    ServerReqResponse::DatabaseTrackSearchResults {
+                        request_id: response_request_id,
+                        criteria,
+                        action,
+                        tracks,
+                    },
                 ));
             }
         }

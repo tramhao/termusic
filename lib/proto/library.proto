@@ -163,6 +163,9 @@ message SearchGenreDatabaseResponse {
 
 // Search for tracks by artist, album, genre, playlist path, or directory path.
 message SearchDatabaseRequest {
+  // Client-provided identifier echoed in the response to identify stale results.
+  uint64 request_id = 8;
+
   oneof query_by {
     bool all = 1;
 
@@ -211,4 +214,7 @@ message SearchDirectoryDatabaseResponse {
 // All the found tracks.
 message SearchDatabaseResponse {
   repeated Track tracks = 1;
+
+  // The request identifier supplied by the client.
+  uint64 request_id = 2;
 }

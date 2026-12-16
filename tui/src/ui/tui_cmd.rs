@@ -1,4 +1,7 @@
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use termusiclib::player::playlist_helpers::{
     PlaylistAddTrack, PlaylistPlaySpecific, PlaylistRemoveTrackIndexed, PlaylistSwapTrack,
@@ -12,6 +15,14 @@ use termusiclib::track::TrackId;
 
 use crate::ui::msg::{DatabaseTrackSearchAction, SearchCriteria};
 use tokio_util::sync::CancellationToken;
+
+/// Monotonic source for request IDs sent to the track-search RPC.
+static SEARCH_TRACKS_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Allocate a request ID for a `SearchTracksDatabase` RPC call.
+pub fn next_search_tracks_request_id() -> u64 {
+    SEARCH_TRACKS_REQUEST_ID.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 #[allow(clippy::doc_link_with_quotes)]
 /// Enum for Commands to send to the Services to send to the server.
@@ -98,10 +109,11 @@ pub enum LibraryCmd {
     SearchDirectories(Option<String>),
     /// Search tracks for one or more values and route the combined result.
     SearchTracks {
+        request_id: u64,
         criteria: SearchCriteria,
         values: Vec<String>,
         action: DatabaseTrackSearchAction,
     },
     /// Search all track metadata using a case-insensitive text query.
-    SearchAllTracks(String),
+    SearchAllTracks { request_id: u64, text: String },
 }
