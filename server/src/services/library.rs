@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use termusiclib::{
+    config::SharedServerSettings,
     new_database::{Database, album_ops, artist_ops, track_ops},
     player::{
         playlist_helpers::{PlaylistTrackSource, ScanPathRequest},
@@ -10,14 +11,18 @@ use termusiclib::{
                 GetTrackResponse, RequestedTracks, ScanPathDatabaseRequest,
                 SearchAlbumDatabaseRequest, SearchAlbumDatabaseResponse,
                 SearchArtistDatabaseRequest, SearchArtistDatabaseResponse, SearchDatabaseRequest,
-                SearchDatabaseResponse, SearchGenreDatabaseRequest, SearchGenreDatabaseResponse,
-                library_server::Library, search_album_database_request,
-                search_artist_database_request, search_database_request,
-                search_genre_database_request,
+                SearchDatabaseResponse, SearchDirectoryDatabaseRequest,
+                SearchDirectoryDatabaseResponse, SearchGenreDatabaseRequest,
+                SearchGenreDatabaseResponse, SearchPlaylistDatabaseRequest,
+                SearchPlaylistDatabaseResponse, library_server::Library,
+                search_album_database_request, search_artist_database_request,
+                search_database_request, search_directory_database_request,
+                search_genre_database_request, search_playlist_database_request,
             },
         },
     },
     track::TrackId,
+    utils::is_playlist,
 };
 use termusicplayback::{
     TrackLoadActorSender, UncachedCallbackSender,
@@ -32,14 +37,21 @@ pub struct LibraryService {
 
     track_loader: TrackLoadActorSender,
     db: Database,
+    config: SharedServerSettings,
 }
 
 impl LibraryService {
-    pub fn new(cmd_tx: PlayerCmdSender, track_loader: TrackLoadActorSender, db: Database) -> Self {
+    pub fn new(
+        cmd_tx: PlayerCmdSender,
+        track_loader: TrackLoadActorSender,
+        db: Database,
+        config: SharedServerSettings,
+    ) -> Self {
         Self {
             cmd_tx,
             track_loader,
             db,
+            config,
         }
     }
 }
@@ -313,5 +325,78 @@ impl Library for LibraryService {
             .await?;
 
         Ok(Response::new(SearchDatabaseResponse { tracks }))
+    }
+
+    async fn search_playlist_database(
+        &self,
+        request: Request<SearchPlaylistDatabaseRequest>,
+    ) -> Result<Response<SearchPlaylistDatabaseResponse>, Status> {
+        let query_by = request
+            .into_inner()
+            .query_by
+            .ok_or_else(|| Status::invalid_argument("Missing playlist search query"))?;
+        let config = self.config.clone();
+
+        debug!("Searching for playlists with query: {query_by:?}");
+
+        let playlists = tokio::task::spawn_blocking(move || {
+            let music_dirs = config.read().settings.player.music_dirs.clone();
+            let query = match query_by {
+                search_playlist_database_request::QueryBy::All(_) => None,
+                search_playlist_database_request::QueryBy::Path(path) => Some(path.to_lowercase()),
+            };
+
+            music_dirs
+                .iter()
+                .flat_map(|dir| {
+                    walkdir::WalkDir::new(shellexpand::path::tilde(dir)).follow_links(true)
+                })
+                .filter_map(Result::ok)
+                .filter(|entry| is_playlist(entry.path()))
+                .map(|entry| entry.path().to_string_lossy().into_owned())
+                .filter(|path| {
+                    query
+                        .as_ref()
+                        .is_none_or(|query| path.to_lowercase().contains(query))
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|err| {
+            error!("Playlist search task failed: {err}");
+            Status::internal("Playlist search task failed")
+        })?;
+
+        Ok(Response::new(SearchPlaylistDatabaseResponse { playlists }))
+    }
+
+    async fn search_directory_database(
+        &self,
+        request: Request<SearchDirectoryDatabaseRequest>,
+    ) -> Result<Response<SearchDirectoryDatabaseResponse>, Status> {
+        let query_by = request
+            .into_inner()
+            .query_by
+            .ok_or_else(|| Status::invalid_argument("Missing directory search query"))?;
+
+        debug!("Searching directories with query: {query_by:?}");
+
+        let directories = self
+            .query_database(move |db| {
+                let conn = db.get_connection();
+                let mut directories = track_ops::all_distinct_directories(&conn)?;
+
+                if let search_directory_database_request::QueryBy::Path(path) = query_by {
+                    let path = path.to_lowercase();
+                    directories.retain(|directory| directory.to_lowercase().contains(&path));
+                }
+
+                Ok(directories)
+            })
+            .await?;
+
+        Ok(Response::new(SearchDirectoryDatabaseResponse {
+            directories,
+        }))
     }
 }

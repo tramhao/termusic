@@ -662,7 +662,6 @@ impl Model {
         let conn = self.db.get_connection();
         for item in lines {
             let path = Path::new(&item);
-            // TODO: do we really need to lookup each value in a playlist in the database first?
             let track = track_ops::get_track_from_path(&conn, path);
             if let Ok(i) = track {
                 result.push(i.into());
