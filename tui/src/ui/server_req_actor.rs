@@ -211,6 +211,15 @@ impl ServerRequestActor {
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Directory, results),
                 ));
             }
+            LibraryCmd::SearchAllTracks(text) => {
+                let tracks = self
+                    .library_client
+                    .search_tracks_database(QueryBy::Text(text))
+                    .await?;
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseGlobalSearchResults(tracks),
+                ));
+            }
             LibraryCmd::SearchTracks {
                 criteria,
                 values,

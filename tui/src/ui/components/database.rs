@@ -5,7 +5,6 @@ use anyhow::Result;
 use either::Either;
 use termusiclib::config::SharedTuiSettings;
 use termusiclib::config::v2::tui::keys::Keys;
-use termusiclib::new_database::track_ops;
 use termusiclib::track::Track;
 use tui_realm_stdlib::components::List;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
@@ -22,7 +21,7 @@ use tuirealm::state::{State, StateValue};
 
 use super::popups::{YNConfirm, YNConfirmStyle};
 use crate::ui::Model;
-use crate::ui::components::popups::general_search::{build_table, update_search};
+use crate::ui::components::popups::general_search::build_table;
 use crate::ui::ids::Id;
 use crate::ui::model::UserEvent;
 use crate::ui::msg::{DBMsg, DatabaseTrackSearchAction, GSMsg, Msg, SearchCriteria};
@@ -740,15 +739,14 @@ impl Model {
     }
 
     pub fn database_update_search(&mut self, input: &str) {
-        let mut db_tracks = Vec::new();
-        let all_tracks =
-            track_ops::get_all_tracks(&self.db.get_connection(), track_ops::RowOrdering::IdAsc);
-        if let Ok(all_tracks) = all_tracks {
-            db_tracks = all_tracks;
-        }
+        self.command(TuiCmd::Library(LibraryCmd::SearchAllTracks(
+            input.to_owned(),
+        )));
+    }
 
-        let filtered_music = update_search(&db_tracks, input);
-        self.general_search_update_show(build_table(filtered_music, &self.config_tui));
+    /// Apply globally searched tracks returned by the server.
+    pub fn database_apply_global_search_results(&mut self, tracks: &[Track]) {
+        self.general_search_update_show(build_table(tracks.iter(), &self.config_tui));
     }
 
     /// Mount the [`AddAlbumConfirm`] popup.

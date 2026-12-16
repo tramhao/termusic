@@ -102,4 +102,6 @@ pub enum LibraryCmd {
         values: Vec<String>,
         action: DatabaseTrackSearchAction,
     },
+    /// Search all track metadata using a case-insensitive text query.
+    SearchAllTracks(String),
 }

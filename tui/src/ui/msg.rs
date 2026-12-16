@@ -906,6 +906,7 @@ pub enum ServerReqResponse {
     FullPlaylist(PlaylistState),
     DatabaseSearchResults(SearchCriteria, Vec<String>),
     DatabaseTrackSearchResults(SearchCriteria, DatabaseTrackSearchAction, Vec<Track>),
+    DatabaseGlobalSearchResults(Vec<Track>),
     RandomTracks(Vec<TrackId>),
 }
 
