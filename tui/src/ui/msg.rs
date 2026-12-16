@@ -897,6 +897,7 @@ impl SearchCriteria {
 pub enum ServerReqResponse {
     GetProgress(GetProgressResponse),
     FullPlaylist(PlaylistState),
+    DatabaseSearchResults(SearchCriteria, Vec<String>),
 }
 
 impl Eq for ServerReqResponse {}

@@ -1152,6 +1152,9 @@ impl Model {
                     true,
                 );
             }
+            ServerReqResponse::DatabaseSearchResults(criteria, results) => {
+                self.database_apply_search_results(criteria, results);
+            }
         }
     }
 

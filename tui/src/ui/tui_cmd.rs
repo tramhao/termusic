@@ -79,4 +79,10 @@ pub enum LibraryCmd {
     /// Scan a specific path in the database for track metadata.
     /// This will not wait until the full scan has been completed.
     ScanPath(ScanPathRequest),
+    /// Search artist names, or return all names when absent.
+    SearchArtists(Option<String>),
+    /// Search album names, or return all names when absent.
+    SearchAlbums(Option<String>),
+    /// Search genre names, or return all names when absent.
+    SearchGenres(Option<String>),
 }

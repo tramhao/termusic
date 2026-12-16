@@ -28,6 +28,7 @@ use crate::ui::components::popups::general_search::{build_table, update_search};
 use crate::ui::ids::Id;
 use crate::ui::model::UserEvent;
 use crate::ui::msg::{DBMsg, GSMsg, Msg, SearchCriteria};
+use crate::ui::tui_cmd::{LibraryCmd, TuiCmd};
 use crate::ui::utils::STYLE_REMOVE_REVERSE;
 
 /// Helper trait to accomedate mutable access to `self` while also allowing access to other `self` properties for [`common_list_movement`].
@@ -582,57 +583,44 @@ impl Model {
         // self.playlist_update_title();
     }
 
-    /// Update [`DBListSearchResult`] by querying the database or getting all playlists.
+    /// Update [`DBListSearchResult`] by requesting library values from the server.
     pub fn database_update_search_results(&mut self) {
-        let mut res = match self.dw.criteria {
-            SearchCriteria::Playlist => self.database_get_playlist(),
-            SearchCriteria::Artist => {
-                let mut result = Vec::new();
-                let all_artists = artist_ops::get_all_artists(
-                    &self.db.get_connection(),
-                    artist_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_artists) = all_artists {
-                    result.extend(all_artists.into_iter().map(|v| v.name));
-                }
-
-                result
-            }
-            SearchCriteria::Album => {
-                let mut result = Vec::new();
-                let all_albums = album_ops::get_all_albums(
-                    &self.db.get_connection(),
-                    album_ops::RowOrdering::IdAsc,
-                );
-                if let Ok(all_albums) = all_albums {
-                    result.extend(all_albums.into_iter().map(|v| v.title));
-                }
-
-                result
-            }
-            SearchCriteria::Genre => {
-                let mut result = Vec::new();
-                let all_genres = track_ops::all_distinct_genres(&self.db.get_connection());
-                if let Ok(all_genres) = all_genres {
-                    result.extend(all_genres);
-                }
-
-                result
+        let cmd = match self.dw.criteria {
+            SearchCriteria::Artist => LibraryCmd::SearchArtists(None),
+            SearchCriteria::Album => LibraryCmd::SearchAlbums(None),
+            SearchCriteria::Genre => LibraryCmd::SearchGenres(None),
+            SearchCriteria::Playlist => {
+                let results = self.database_get_playlist();
+                self.database_apply_search_results(self.dw.criteria, results);
+                return;
             }
             SearchCriteria::Directory => {
-                let mut result = Vec::new();
-                let all_dirs = track_ops::all_distinct_directories(&self.db.get_connection());
-                if let Ok(all_dirs) = all_dirs {
-                    result.extend(all_dirs);
-                }
-
-                result
+                let results = track_ops::all_distinct_directories(&self.db.get_connection())
+                    .unwrap_or_default();
+                self.database_apply_search_results(self.dw.criteria, results);
+                return;
             }
         };
 
-        res.sort_by(|a, b| alphanumeric_sort::compare_str(a, b));
+        self.dw.search_results.clear();
+        self.dw.search_tracks.clear();
+        self.database_sync_results();
+        self.database_sync_tracks_results();
+        self.command(TuiCmd::Library(cmd));
+    }
 
-        self.dw.search_results = res;
+    /// Apply asynchronous search results if the selected criteria have not changed.
+    pub fn database_apply_search_results(
+        &mut self,
+        criteria: SearchCriteria,
+        mut results: Vec<String>,
+    ) {
+        if self.dw.criteria != criteria {
+            return;
+        }
+
+        results.sort_by(|a, b| alphanumeric_sort::compare_str(a, b));
+        self.dw.search_results = results;
         self.database_sync_results();
         self.app.active(&Id::DBListSearchResult).ok();
     }

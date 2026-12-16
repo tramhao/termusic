@@ -165,6 +165,8 @@ impl Library for LibraryService {
             .query_by
             .ok_or_else(|| Status::invalid_argument("Missing artist search query"))?;
 
+        debug!("Searching artists with query: {query_by:?}");
+
         let artists = self
             .query_database(move |db| {
                 let conn = db.get_connection();
@@ -197,6 +199,8 @@ impl Library for LibraryService {
             .query_by
             .ok_or_else(|| Status::invalid_argument("Missing album search query"))?;
 
+        debug!("Searching albums with query: {query_by:?}");
+
         let albums = self
             .query_database(move |db| {
                 let conn = db.get_connection();
@@ -228,6 +232,8 @@ impl Library for LibraryService {
             .into_inner()
             .query_by
             .ok_or_else(|| Status::invalid_argument("Missing genre search query"))?;
+
+        debug!("Searching genres with query: {query_by:?}");
 
         let genres = self
             .query_database(move |db| {
