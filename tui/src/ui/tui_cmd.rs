@@ -110,10 +110,15 @@ pub enum LibraryCmd {
     /// Search tracks for one or more values and route the combined result.
     SearchTracks {
         request_id: u64,
+        cancellation_token: CancellationToken,
         criteria: SearchCriteria,
         values: Vec<String>,
         action: DatabaseTrackSearchAction,
     },
     /// Search all track metadata using a case-insensitive text query.
-    SearchAllTracks { request_id: u64, text: String },
+    SearchAllTracks {
+        request_id: u64,
+        cancellation_token: CancellationToken,
+        text: String,
+    },
 }

@@ -1,12 +1,15 @@
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use anyhow::Result;
 use either::Either;
+use parking_lot::Mutex;
 use termusiclib::config::SharedTuiSettings;
 use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::track::Track;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tui_realm_stdlib::components::List;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::command::{Cmd, CmdResult, Direction, Position};
@@ -30,10 +33,25 @@ use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd, next_search_tracks_req
 use crate::ui::utils::STYLE_REMOVE_REVERSE;
 use termusiclib::player::playlist_helpers::PlaylistAddTrack;
 
+/// Delay before sending global searches, allowing additional keystrokes to replace them.
+const GLOBAL_SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
+
 /// Latest global track-search request whose response may update the popup.
 static LATEST_GLOBAL_SEARCH_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+/// Cancellation token for the current debounced or in-flight global track search.
+static GLOBAL_SEARCH_CANCELLATION: Mutex<Option<DropGuard>> = Mutex::new(None);
 /// Latest criteria track-search request whose response may populate the track list.
 static LATEST_TRACK_SEARCH_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+/// Cancellation token for the current criteria track-search request.
+static TRACK_SEARCH_CANCELLATION: Mutex<Option<DropGuard>> = Mutex::new(None);
+
+/// Cancel and replace the token stored in `slot` for a new search request.
+fn replace_search_cancellation(slot: &Mutex<Option<DropGuard>>) -> CancellationToken {
+    let token = CancellationToken::new();
+    let mut current = slot.lock();
+    let _ = current.insert(token.clone().drop_guard());
+    token
+}
 
 /// Helper trait to accomedate mutable access to `self` while also allowing access to other `self` properties for [`common_list_movement`].
 trait OnKeyDB {
@@ -622,11 +640,14 @@ impl Model {
     /// Request tracks for the selected criteria values from the server.
     fn database_request_tracks(&mut self, values: Vec<String>, action: DatabaseTrackSearchAction) {
         let request_id = next_search_tracks_request_id();
+        let mut cancellation_token = CancellationToken::new();
         if action == DatabaseTrackSearchAction::Populate {
             LATEST_TRACK_SEARCH_REQUEST_ID.store(request_id, Ordering::Relaxed);
+            cancellation_token = replace_search_cancellation(&TRACK_SEARCH_CANCELLATION);
         }
         self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
             request_id,
+            cancellation_token,
             criteria: self.dw.criteria,
             values,
             action,
@@ -756,10 +777,23 @@ impl Model {
     pub fn database_update_search(&mut self, input: &str) {
         let request_id = next_search_tracks_request_id();
         LATEST_GLOBAL_SEARCH_REQUEST_ID.store(request_id, Ordering::Relaxed);
-        self.command(TuiCmd::Library(LibraryCmd::SearchAllTracks {
-            request_id,
-            text: input.to_owned(),
-        }));
+        let cancellation_token = replace_search_cancellation(&GLOBAL_SEARCH_CANCELLATION);
+        let task_token = cancellation_token.clone();
+        let sender = self.cmd_to_server_tx.clone();
+        let text = input.to_owned();
+
+        tokio::spawn(async move {
+            tokio::select! {
+                () = task_token.cancelled() => return,
+                () = tokio::time::sleep(GLOBAL_SEARCH_DEBOUNCE) => {}
+            }
+
+            let _ = sender.send(TuiCmd::Library(LibraryCmd::SearchAllTracks {
+                request_id,
+                cancellation_token,
+                text,
+            }));
+        });
     }
 
     /// Apply globally searched tracks if they belong to the latest request.

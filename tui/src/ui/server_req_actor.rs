@@ -166,6 +166,7 @@ impl ServerRequestActor {
     }
 
     /// Handle track requests.
+    #[allow(clippy::too_many_lines)]
     async fn handle_library_cmd(&mut self, cmd: LibraryCmd) -> Result<()> {
         match cmd {
             LibraryCmd::GetTracks(cmd) => self.handle_library_gettracks(cmd).await?,
@@ -211,17 +212,25 @@ impl ServerRequestActor {
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Directory, results),
                 ));
             }
-            LibraryCmd::SearchAllTracks { request_id, text } => {
-                let (request_id, tracks) = self
+            LibraryCmd::SearchAllTracks {
+                request_id,
+                cancellation_token,
+                text,
+            } => {
+                let Some((request_id, tracks)) = self
                     .library_client
-                    .search_tracks_database(request_id, QueryBy::Text(text))
-                    .await?;
+                    .search_tracks_database(request_id, QueryBy::Text(text), &cancellation_token)
+                    .await?
+                else {
+                    return Ok(());
+                };
                 self.send_response(Msg::ServerReqResponse(
                     ServerReqResponse::DatabaseGlobalSearchResults { request_id, tracks },
                 ));
             }
             LibraryCmd::SearchTracks {
                 request_id,
+                cancellation_token,
                 criteria,
                 values,
                 action,
@@ -237,10 +246,13 @@ impl ServerRequestActor {
                         SearchCriteria::Playlist => QueryBy::Playlist(value),
                         SearchCriteria::Directory => QueryBy::Directory(value),
                     };
-                    let (returned_id, found_tracks) = self
+                    let Some((returned_id, found_tracks)) = self
                         .library_client
-                        .search_tracks_database(request_id, query)
-                        .await?;
+                        .search_tracks_database(request_id, query, &cancellation_token)
+                        .await?
+                    else {
+                        return Ok(());
+                    };
                     response_request_id = returned_id;
                     for track in found_tracks {
                         if unique.insert(track.as_trackid()) {

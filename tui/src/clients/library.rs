@@ -16,6 +16,7 @@ use termusiclib::{
     },
     track::{Track, TrackId},
 };
+use tokio_util::sync::CancellationToken;
 use tonic::{Request, transport::Channel};
 
 /// Handle TUI Requests to the server.
@@ -144,21 +145,25 @@ impl LibraryConsumer {
         &mut self,
         request_id: u64,
         query_by: search_database_request::QueryBy,
-    ) -> Result<(u64, Vec<Track>)> {
-        let response = self
+        cancellation_token: &CancellationToken,
+    ) -> Result<Option<(u64, Vec<Track>)>> {
+        let request = self
             .client
             .search_tracks_database(Request::new(SearchDatabaseRequest {
                 request_id,
                 query_by: Some(query_by),
-            }))
-            .await?
-            .into_inner();
+            }));
+        let response = tokio::select! {
+            response = request => response?,
+            () = cancellation_token.cancelled() => return Ok(None),
+        }
+        .into_inner();
 
         let tracks = response
             .tracks
             .into_iter()
             .map(TryInto::try_into)
             .collect::<Result<_, _>>()?;
-        Ok((response.request_id, tracks))
+        Ok(Some((response.request_id, tracks)))
     }
 }
