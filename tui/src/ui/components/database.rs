@@ -8,7 +8,7 @@ use termusiclib::config::SharedTuiSettings;
 use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::new_database::track_ops;
 use termusiclib::track::Track;
-use termusiclib::utils::{is_playlist, playlist_get_vec};
+use termusiclib::utils::playlist_get_vec;
 use tui_realm_stdlib::components::List;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::command::{Cmd, CmdResult, Direction, Position};
@@ -589,17 +589,8 @@ impl Model {
             SearchCriteria::Artist => LibraryCmd::SearchArtists(None),
             SearchCriteria::Album => LibraryCmd::SearchAlbums(None),
             SearchCriteria::Genre => LibraryCmd::SearchGenres(None),
-            SearchCriteria::Playlist => {
-                let results = self.database_get_playlist();
-                self.database_apply_search_results(self.dw.criteria, results);
-                return;
-            }
-            SearchCriteria::Directory => {
-                let results = track_ops::all_distinct_directories(&self.db.get_connection())
-                    .unwrap_or_default();
-                self.database_apply_search_results(self.dw.criteria, results);
-                return;
-            }
+            SearchCriteria::Playlist => LibraryCmd::SearchPlaylists(None),
+            SearchCriteria::Directory => LibraryCmd::SearchDirectories(None),
         };
 
         self.dw.search_results.clear();
@@ -623,27 +614,6 @@ impl Model {
         self.dw.search_results = results;
         self.database_sync_results();
         self.app.active(&Id::DBListSearchResult).ok();
-    }
-
-    /// Scan all Music Roots for all playlists.
-    fn database_get_playlist(&self) -> Vec<String> {
-        let mut vec = Vec::new();
-
-        for dir in &self.config_server.read().settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
-
-            let all_items = walkdir::WalkDir::new(absolute_dir).follow_links(true);
-            for record in all_items
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|p| is_playlist(p.path()))
-            {
-                let full_path_name = record.path().to_string_lossy().to_string();
-                vec.push(full_path_name);
-            }
-        }
-
-        vec
     }
 
     /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.

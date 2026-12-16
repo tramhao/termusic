@@ -87,6 +87,10 @@ pub enum LibraryCmd {
     SearchAlbums(Option<String>),
     /// Search genre names, or return all names when absent.
     SearchGenres(Option<String>),
+    /// Search playlist paths, or return all paths when absent.
+    SearchPlaylists(Option<String>),
+    /// Search directory paths, or return all paths when absent.
+    SearchDirectories(Option<String>),
     /// Search tracks for one or more values and route the combined result.
     SearchTracks {
         criteria: SearchCriteria,
