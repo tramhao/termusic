@@ -11,7 +11,6 @@ use termusiclib::config::v2::tui::CoverArtProtocol;
 use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::config::v2::tui::theme::ThemeWrap;
 use termusiclib::config::{ServerOverlay, SharedServerSettings, SharedTuiSettings, TuiOverlay};
-use termusiclib::new_database::Database;
 use termusiclib::player::RunningStatus;
 use termusiclib::player::playlist_helpers::{PlaylistTrackSource, ScanPathRequest};
 use termusiclib::player::protobuf::queue::PlaylistState;
@@ -365,7 +364,6 @@ pub struct Model {
 
     pub config_tui: SharedTuiSettings,
     pub config_server: SharedServerSettings,
-    pub db: Database,
 
     pub layout: TermusicLayout,
     pub dw: DatabaseWidgetData,
@@ -455,7 +453,6 @@ impl Model {
 
         drop(config_tui_read);
 
-        let db = Database::new_default_path().expect("Open Library Database");
         let db_criteria = SearchCriteria::Artist;
         let terminal = Self::init_adapter().expect("Could not initialize terminal");
 
@@ -503,7 +500,6 @@ impl Model {
             #[cfg(all(feature = "cover-ueberzug", not(target_os = "windows")))]
             ueberzug_instance,
             viuer_supported,
-            db,
             layout: TermusicLayout::TreeView,
             dw: DatabaseWidgetData {
                 criteria: db_criteria,
