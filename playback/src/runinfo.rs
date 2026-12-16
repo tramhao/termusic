@@ -1,9 +1,47 @@
+use std::sync::Arc;
+
 use termusiclib::{
     player::{RunningStatus, UpdateEvents},
-    track::Track,
+    track::{MediaTypesSimple, Track, TrackId},
 };
 
 use crate::StreamTX;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrackType {
+    Loading(TrackId),
+    Present(Arc<Track>),
+}
+
+impl TrackType {
+    /// Get the [`MediaTypesSimple`] type, regardless if loading or present.
+    #[must_use]
+    pub fn media_type(&self) -> MediaTypesSimple {
+        match self {
+            TrackType::Loading(track_id) => track_id.media_type(),
+            TrackType::Present(track) => track.media_type(),
+        }
+    }
+
+    /// Get the current value as a [`TrackId`], regardless if loading or present.
+    #[must_use]
+    pub fn as_trackid(&self) -> TrackId {
+        match self {
+            TrackType::Loading(track_id) => track_id.clone(),
+            TrackType::Present(track) => track.as_trackid(),
+        }
+    }
+
+    /// Try to get the present, loaded [`Track`].
+    #[must_use]
+    pub fn as_track(&self) -> Option<&Track> {
+        if let Self::Present(val) = self {
+            Some(val)
+        } else {
+            None
+        }
+    }
+}
 
 /// Contains all the status for the current playback, which is not backend dependent.
 #[derive(Debug)]
@@ -16,11 +54,11 @@ pub struct RunInfo {
     /// This should only be UNSET if `status == RunningStatus::Stopped`.
     ///
     /// This may or may not be present in any playlist.
-    current_track: Option<Track>,
+    current_track: Option<TrackType>,
     /// The track that has been enqueued.
     ///
     /// This is used to know whether something had been enqueued and if something changed in-between.
-    enqueued: Option<Track>,
+    enqueued: Option<TrackId>,
 }
 
 impl Default for RunInfo {
@@ -87,13 +125,13 @@ impl RunInfo {
     }
 
     /// Set a new currently playing track.
-    pub fn set_current_track(&mut self, track: Track) {
+    pub fn set_current_track(&mut self, track: TrackType) {
         self.current_track = Some(track);
     }
 
     /// Get the current track, if there is one.
     #[must_use]
-    pub fn current_track(&self) -> Option<&Track> {
+    pub fn current_track(&self) -> Option<&TrackType> {
         self.current_track.as_ref()
     }
 
@@ -103,12 +141,12 @@ impl RunInfo {
     }
 
     /// Set the track that has been enqueued for seamless playback
-    pub fn set_enqueued(&mut self, track: Track) {
+    pub fn set_enqueued(&mut self, track: TrackId) {
         self.enqueued = Some(track);
     }
 
     /// Get the current enqueued Track value and reset it.
-    pub fn take_enqueued(&mut self) -> Option<Track> {
+    pub fn take_enqueued(&mut self) -> Option<TrackId> {
         self.enqueued.take()
     }
 

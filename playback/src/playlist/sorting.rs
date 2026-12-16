@@ -1,9 +1,9 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashMap, sync::Arc};
 
 use termusiclib::{
     new_database::{Database, track_ops},
     player::protobuf::queue::{SortCriterion, SortDirection},
-    track::Track,
+    track::{Track, TrackId},
 };
 
 /// "Frecency" score — a hybrid of **fre**quency and re**cency**, popularized
@@ -76,12 +76,12 @@ impl FrecencyTimeBucket {
 
 /// A track paired with its sort key and title for deterministic ordering.
 pub struct ScoredTrack {
-    track: Track,
+    track: TrackId,
     /// Primary sort key (score, duration, etc.).
     key: f64,
 }
 
-impl From<ScoredTrack> for Track {
+impl From<ScoredTrack> for TrackId {
     fn from(value: ScoredTrack) -> Self {
         value.track
     }
@@ -89,10 +89,18 @@ impl From<ScoredTrack> for Track {
 
 /// Compute the sort key for a single track against the given criterion.
 #[allow(clippy::cast_precision_loss)]
-pub fn score_track(track: Track, criterion: SortCriterion, db: &Database, now: u64) -> ScoredTrack {
+pub fn score_track(
+    track: TrackId,
+    criterion: SortCriterion,
+    db: &Database,
+    now: u64,
+    resolved_tracks: &HashMap<TrackId, Arc<Track>>,
+) -> ScoredTrack {
     let key = match criterion {
         SortCriterion::Alphanumeric => f64::NEG_INFINITY,
-        SortCriterion::Duration => track.duration().map_or(0.0, |d| d.as_secs_f64()),
+        SortCriterion::Duration => resolved_tracks.get(&track).map_or(0.0, |track| {
+            track.duration().map_or(0.0, |d| d.as_secs_f64())
+        }),
         SortCriterion::MostPlayed
         | SortCriterion::Recency
         | SortCriterion::FirstAdded
@@ -131,13 +139,28 @@ fn apply_direction(initial: Ordering, dir: SortDirection) -> Ordering {
 }
 
 /// Sort a scored track list in-place according to `criterion` + `direction`.
-pub fn sort_scored(scored: &mut [ScoredTrack], criterion: SortCriterion, direction: SortDirection) {
+pub fn sort_scored(
+    scored: &mut [ScoredTrack],
+    criterion: SortCriterion,
+    direction: SortDirection,
+    resolved_tracks: &HashMap<TrackId, Arc<Track>>,
+) {
     if criterion == SortCriterion::Alphanumeric {
         scored.sort_by(|a, b| {
+            let a = resolved_tracks.get(&a.track);
+            let b = resolved_tracks.get(&b.track);
+
+            if a.is_none() || b.is_none() {
+                return Ordering::Equal;
+            }
+
+            let a = a.unwrap();
+            let b = b.unwrap();
+
             apply_direction(
                 alphanumeric_sort::compare_str(
-                    a.track.title().unwrap_or_default(),
-                    b.track.title().unwrap_or_default(),
+                    a.title().unwrap_or_default(),
+                    b.title().unwrap_or_default(),
                 ),
                 direction,
             )
@@ -149,9 +172,19 @@ pub fn sort_scored(scored: &mut [ScoredTrack], criterion: SortCriterion, directi
                 direction,
             )
             .then_with(|| {
+                let a = resolved_tracks.get(&a.track);
+                let b = resolved_tracks.get(&b.track);
+
+                if a.is_none() || b.is_none() {
+                    return Ordering::Equal;
+                }
+
+                let a = a.unwrap();
+                let b = b.unwrap();
+
                 alphanumeric_sort::compare_str(
-                    a.track.title().unwrap_or_default(),
-                    b.track.title().unwrap_or_default(),
+                    a.title().unwrap_or_default(),
+                    b.title().unwrap_or_default(),
                 )
             })
         });

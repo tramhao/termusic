@@ -18,7 +18,7 @@ use crate::{
     podcast::episode::Episode,
     songtag::lrc::Lyric,
     track::{
-        DurationFmtShort, MetadataOptions, TrackMetadata, parse_metadata_from_file,
+        DurationFmtShort, MetadataOptions, TrackId, TrackMetadata, parse_metadata_from_file,
         read_metadata::get_picture_for_music_track,
     },
 };
@@ -69,19 +69,6 @@ impl PodcastTrackData {
     pub fn image_url(&self) -> Option<&str> {
         self.image_url.as_deref()
     }
-
-    /// Create new [`PodcastTrackData`] with only the url.
-    ///
-    /// This should mainly be used for tests only.
-    #[must_use]
-    pub fn new(url: String) -> Self {
-        Self {
-            url,
-
-            localfile: None,
-            image_url: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,14 +82,6 @@ impl RadioTrackData {
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
-    }
-
-    /// Create new [`RadioTrackData`] with only the url.
-    ///
-    /// This should mainly be used for tests only.
-    #[must_use]
-    pub fn new(url: String) -> Self {
-        Self { url }
     }
 }
 
@@ -140,18 +119,6 @@ impl TrackData {
     #[must_use]
     pub fn file_type(&self) -> Option<FileType> {
         self.file_type
-    }
-
-    /// Create new [`TrackData`] with only the path.
-    ///
-    /// This should mainly be used for tests only.
-    #[must_use]
-    pub fn new(path: PathBuf) -> Self {
-        Self {
-            path,
-            album: None,
-            file_type: None,
-        }
     }
 }
 
@@ -206,12 +173,14 @@ impl PartialEq for Track {
 
 impl Track {
     /// Create a new Track instance from a Podcast Episode from the database
-    #[must_use]
-    pub fn from_podcast_episode(ep: &Episode) -> Self {
+    pub fn from_podcast_episode(ep: &Episode) -> Result<Self> {
         let localfile = ep.path.as_ref().take_if(|v| v.exists()).cloned();
 
+        let ep_url = ep.url.clone();
+        TrackId::check_podcast_url(&ep_url)?;
+
         let podcast_data = PodcastTrackData {
-            url: ep.url.clone(),
+            url: ep_url,
             localfile,
             image_url: ep.image_url.clone(),
         };
@@ -224,36 +193,34 @@ impl Track {
             .flatten()
             .map(Duration::from_secs);
 
-        Self {
+        Ok(Self {
             inner: MediaTypes::Podcast(podcast_data),
             duration,
             title: Some(ep.title.clone()),
             artist: None,
-        }
+        })
     }
 
     /// Create a new Track from a radio url
-    #[must_use]
-    pub fn new_radio<U: Into<String>>(url: U) -> Self {
-        let radio_data = RadioTrackData { url: url.into() };
+    pub fn new_radio<U: Into<String>>(url: U) -> Result<Self> {
+        let url = url.into();
+        TrackId::check_url(&url)?;
 
-        Self {
+        let radio_data = RadioTrackData { url };
+
+        Ok(Self {
             inner: MediaTypes::Radio(radio_data),
             duration: None,
             // will be fetched later, maybe consider storing a cache in the database?
             title: None,
             artist: None,
-        }
+        })
     }
 
     /// Create a new Track from a local file, populated with the most important tags
     pub fn read_track_from_path<P: Into<PathBuf>>(path: P) -> Result<Self> {
         let path: PathBuf = path.into();
-
-        // for the case that we somehow get a path that is just ""(empty)
-        if path.as_os_str().is_empty() {
-            bail!("Given path is empty!");
-        }
+        TrackId::check_path(&path)?;
 
         let metadata = match parse_metadata_from_file(
             &path,
@@ -283,9 +250,17 @@ impl Track {
     /// Create a Track instance from the given Track Metadata.
     ///
     /// This is mainly meant to be used for creating dummy tracks for testing.
-    pub fn from_track_metadata<P: Into<PathBuf>>(path: P, metadata: TrackMetadata) -> Self {
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given path is not valid according to [`TrackId::check_path`].
+    fn from_track_metadata<P: Into<PathBuf>>(path: P, metadata: TrackMetadata) -> Self {
+        let path = path.into();
+        // using a panic here, as all callers should have already validated the path.
+        TrackId::check_path(&path).expect("Expected Path to be valid!");
+
         let track_data = TrackData {
-            path: path.into(),
+            path,
             album: metadata.album,
             file_type: metadata.file_type,
         };
@@ -296,6 +271,19 @@ impl Track {
             title: metadata.title,
             artist: metadata.artist,
         }
+    }
+
+    /// Get the [`TrackId`] of the current track.
+    ///
+    /// This is possible as the IDs are shared and validated the same way.
+    ///
+    /// # Panics
+    ///
+    /// Shouldnt ever panic, but uses checked functions internally to ensure validity.
+    #[must_use]
+    pub fn as_trackid(&self) -> TrackId {
+        // using the checked function anyway to ensure the TrackId is valid according to the track source.
+        TrackId::from_track_source(self.as_track_source()).expect("Invariant mismatch!")
     }
 
     #[must_use]

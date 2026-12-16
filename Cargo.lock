@@ -5453,6 +5453,7 @@ dependencies = [
  "indoc",
  "libmpv-sirno",
  "log",
+ "lru",
  "objc2",
  "parking_lot",
  "pathdiff",
@@ -5469,6 +5470,7 @@ dependencies = [
  "symphonia-adapter-libopus",
  "termusic-lib",
  "tokio",
+ "tokio-util",
  "windows 0.62.2",
  "wsola",
 ]

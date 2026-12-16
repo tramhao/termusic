@@ -41,6 +41,8 @@ rodio.workspace = true
 rodio-async-sync-bridge.workspace = true
 wsola.workspace = true
 tokio.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+lru.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

@@ -11,7 +11,7 @@ use libmpv::{
 };
 use parking_lot::Mutex;
 use termusiclib::config::ServerOverlay;
-use termusiclib::track::{MediaTypes, Track};
+use termusiclib::track::TrackId;
 
 use crate::player_cmd::{PlayerCmd, PlayerErrorType};
 use crate::{MediaInfo, PlayerProgress, PlayerTrait, Speed, Volume};
@@ -324,16 +324,16 @@ fn format_duration(dur: Duration) -> String {
     format!("{secs}.{milli}")
 }
 
-fn track_to_string(track: &Track) -> String {
-    match track.inner() {
-        MediaTypes::Track(track_data) => track_data.path().to_string_lossy().to_string(),
-        MediaTypes::Radio(radio_track_data) => radio_track_data.url().to_string(),
-        MediaTypes::Podcast(podcast_track_data) => podcast_track_data.url().to_string(),
+fn track_to_string(track: &TrackId) -> String {
+    match track {
+        TrackId::Track(track_data) => track_data.to_string_lossy().to_string(),
+        TrackId::Radio(radio_track_data) => radio_track_data.clone(),
+        TrackId::Podcast(podcast_track_data) => podcast_track_data.clone(),
     }
 }
 
 impl PlayerTrait for MpvBackend {
-    fn add_and_play(&mut self, track: &Track) {
+    fn add_and_play(&mut self, track: &TrackId) {
         let file = track_to_string(track);
 
         self.command_tx
@@ -409,7 +409,7 @@ impl PlayerTrait for MpvBackend {
         let _ = self.command_tx.send(PlayerInternalCmd::Eos);
     }
 
-    fn enqueue_next(&mut self, track: &Track) {
+    fn enqueue_next(&mut self, track: &TrackId) {
         let file = track_to_string(track);
 
         self.command_tx

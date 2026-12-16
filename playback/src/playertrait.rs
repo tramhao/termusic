@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use termusiclib::{player::PlayerProgress, track::Track};
+use termusiclib::{player::PlayerProgress, track::TrackId};
 
 /// Some Track information the backend may have parsed to be available.
 /// For example, for radio urls this may contain the ICY metadata parsed from the byte stream.
@@ -27,12 +27,12 @@ pub type SpeedSigned = Speed;
 #[allow(clippy::module_name_repetitions)]
 pub trait PlayerTrait {
     /// Add the given track, skip to it (if not already) and start playing.
-    fn add_and_play(&mut self, track: &Track);
+    fn add_and_play(&mut self, track: &TrackId);
     /// Add the given track to the queue.
     ///
     /// Unlike [`add_and_play`](Self::add_and_play), this function only pre-loads the track and does not skip to it if there is another playing.
     /// This function should also not change the play state.
-    fn enqueue_next(&mut self, track: &Track);
+    fn enqueue_next(&mut self, track: &TrackId);
     /// Skip the currently playing track, if there is one.
     ///
     /// It is expected that this function will fire a [`PlayerCmd::Eos`](crate::PlayerCmd::Eos) message.

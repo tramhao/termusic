@@ -23,8 +23,8 @@ use crate::ui::Model;
 use crate::ui::ids::Id;
 use crate::ui::model::UserEvent;
 use crate::ui::msg::{GSMsg, Msg};
-use crate::ui::track_id::TUITrackId;
 use crate::ui::utils::STYLE_REMOVE_REVERSE;
+use termusiclib::track::TrackId;
 
 #[derive(Component)]
 pub struct GSInputPopup {
@@ -428,11 +428,11 @@ impl Model {
             for (idx, id) in self.playback.playlist.read().tracks().iter().enumerate() {
                 // NOTE: i dont know if this should apply to anything other than "track_data"
                 let lower_matched = match id {
-                    TUITrackId::Track(track_data) => {
+                    TrackId::Track(track_data) => {
                         track_data.to_string_lossy() == file_name.as_str()
                     }
-                    TUITrackId::Radio(radio_track_data) => radio_track_data == &file_name,
-                    TUITrackId::Podcast(podcast_track_data) => podcast_track_data == &file_name,
+                    TrackId::Radio(radio_track_data) => radio_track_data == &file_name,
+                    TrackId::Podcast(podcast_track_data) => podcast_track_data == &file_name,
                 };
                 if lower_matched {
                     index = idx;
@@ -466,11 +466,11 @@ impl Model {
             for (idx, id) in self.playback.playlist.read().tracks().iter().enumerate() {
                 // NOTE: i dont know if this should apply to anything other than "track_data"
                 let lower_matched = match id {
-                    TUITrackId::Track(track_data) => {
+                    TrackId::Track(track_data) => {
                         track_data.to_string_lossy() == file_name.as_str()
                     }
-                    TUITrackId::Radio(radio_track_data) => radio_track_data == &file_name,
-                    TUITrackId::Podcast(podcast_track_data) => podcast_track_data == &file_name,
+                    TrackId::Radio(radio_track_data) => radio_track_data == &file_name,
+                    TrackId::Podcast(podcast_track_data) => podcast_track_data == &file_name,
                 };
                 if lower_matched {
                     index = idx;

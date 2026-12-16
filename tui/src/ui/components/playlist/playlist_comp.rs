@@ -52,8 +52,8 @@ use crate::ui::ids::Id;
 use crate::ui::model::{SharedPlaylist, TUIPlaylist, TermusicLayout, UserEvent};
 use crate::ui::msg::{GSMsg, Msg, PLMsg, SearchCriteria, SortPopupMsg};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
-use crate::ui::track_id::TUITrackId;
 use crate::ui::tui_cmd::{PlaylistCmd, TuiCmd};
+use termusiclib::track::TrackId;
 
 /// The minimal difference before the cache capacity gets adjusted.
 const MIN_DIFF_CACHE: NonZeroUsize = NonZeroUsize::new(100).unwrap();
@@ -750,7 +750,7 @@ impl Model {
         // this might be fragile if there are multiple of the same track in the playlist as there is no unique identifier currently
         let playlist_track_at_old_file = playlist_comp_selected_index
             .and_then(|idx| playlist.tracks().get(idx))
-            .map(TUITrackId::as_track_source);
+            .map(TrackId::as_track_source);
         drop(playlist);
 
         self.playback.load_from_grpc(shuffled.state)?;

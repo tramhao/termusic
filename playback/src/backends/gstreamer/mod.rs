@@ -14,7 +14,7 @@ use gstreamer::{Element, SeekFlags, SeekType, event::Seek};
 use parking_lot::Mutex;
 use termusiclib::config::ServerOverlay;
 use termusiclib::player::ChangeSpeed;
-use termusiclib::track::{MediaTypes, Track};
+use termusiclib::track::TrackId;
 use tokio::sync::mpsc;
 
 use crate::player_cmd::{PlayerCmd, PlayerErrorType};
@@ -500,7 +500,7 @@ impl GStreamerBackend {
 }
 
 impl PlayerTrait for GStreamerBackend {
-    fn add_and_play(&mut self, track: &Track) {
+    fn add_and_play(&mut self, track: &TrackId) {
         self.playbin
             .set_state(gst::State::Ready)
             .expect("set gst state ready error");
@@ -622,7 +622,7 @@ impl PlayerTrait for GStreamerBackend {
         let _ = self.icmd_tx.blocking_send(PlayerInternalCmd::SkipNext);
     }
 
-    fn enqueue_next(&mut self, track: &Track) {
+    fn enqueue_next(&mut self, track: &TrackId) {
         set_uri_from_track(&self.playbin, track);
     }
 
@@ -648,10 +648,10 @@ impl Drop for GStreamerBackend {
 }
 
 /// Helper function to consistently set the `uri` on `playbin` from a [`Track`]
-fn set_uri_from_track(playbin: &PlaybinWrap, track: &Track) {
-    match track.inner() {
-        MediaTypes::Track(track_data) => playbin.set_uri(track_data.path().to_uri()),
-        MediaTypes::Radio(radio_track_data) => playbin.set_uri(radio_track_data.url()),
-        MediaTypes::Podcast(podcast_track_data) => playbin.set_uri(podcast_track_data.url()),
+fn set_uri_from_track(playbin: &PlaybinWrap, track: &TrackId) {
+    match track {
+        TrackId::Track(track_data) => playbin.set_uri(track_data.to_uri()),
+        TrackId::Radio(radio_track_data) => playbin.set_uri(radio_track_data),
+        TrackId::Podcast(podcast_track_data) => playbin.set_uri(podcast_track_data),
     }
 }
