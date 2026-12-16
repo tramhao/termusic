@@ -599,6 +599,8 @@ pub fn clamp_i16(val: i32) -> i16 {
 }
 
 pub mod playlist_helpers {
+    use std::path::PathBuf;
+
     use anyhow::{Context, anyhow};
 
     use crate::{config::v2::server::LoopMode, player::protobuf::common::Empty};
@@ -971,6 +973,38 @@ pub mod playlist_helpers {
                 title: (!title.is_empty()).then_some(title),
                 artist_display: (!artist_display.is_empty()).then_some(artist_display),
                 artist_list: (!artist_list.is_empty()).then_some(artist_list),
+            })
+        }
+    }
+
+    /// Data for requesting to scan a specific path in the database
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ScanPathRequest {
+        pub path: PathBuf,
+        pub recursive: bool,
+        pub replace: bool,
+    }
+
+    impl From<ScanPathRequest> for protobuf::library::ScanPathDatabaseRequest {
+        fn from(value: ScanPathRequest) -> Self {
+            Self {
+                path: value.path.to_string_lossy().into_owned(),
+                recursive: value.recursive,
+                replace: value.replace,
+            }
+        }
+    }
+
+    impl TryFrom<protobuf::library::ScanPathDatabaseRequest> for ScanPathRequest {
+        type Error = anyhow::Error;
+
+        fn try_from(
+            value: protobuf::library::ScanPathDatabaseRequest,
+        ) -> Result<Self, Self::Error> {
+            Ok(Self {
+                path: PathBuf::from(value.path),
+                recursive: value.recursive,
+                replace: value.replace,
             })
         }
     }

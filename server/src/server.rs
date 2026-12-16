@@ -686,6 +686,15 @@ fn player_loop(
             PlayerCmd::TrackDataReady(track) => {
                 let _ = player.handle_loaded_current_track(track);
             }
+
+            PlayerCmd::ScanPath(req) => {
+                if let Err(err) = player
+                    .db
+                    .scan_path(&req.path, &player.config.read(), req.replace)
+                {
+                    error!("Failed to scan path: {err}");
+                }
+            }
         }
 
         cb.call();

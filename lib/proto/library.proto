@@ -9,6 +9,10 @@ import "google/protobuf/timestamp.proto";
 service Library {
   // Get basic server information.
   rpc GetTracks(RequestedTracks) returns (GetTrackResponse);
+
+  // Scan a specific path in the database for track metadata.
+  // This function will not wait until the full scan has been done!
+  rpc ScanPathDatabase(ScanPathDatabaseRequest) returns (common.Empty);
 }
 
 // Request to resolve some TrackIds into full Track information.
@@ -66,4 +70,14 @@ message TrackPodcast {
 // A representation of a generic url track, like radio.
 message TrackUrl {
   string url = 1;
+}
+
+// Ask to scan a specific path in the database for tracks.
+message ScanPathDatabaseRequest {
+  string path = 1;
+
+  // If the given path is a directory and this is enabled, all subdirectories will be scanned recursively.
+  bool recursive = 2;
+  // If this is enabled, existing entries in the database will be overwritten.
+  bool replace = 3;
 }
