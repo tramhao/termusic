@@ -63,13 +63,6 @@ impl LibraryService {
 }
 
 impl LibraryService {
-    /// Send a command without a callback.
-    fn command(&self, cmd: PlayerCmd) {
-        if let Err(err) = self.cmd_tx.send(cmd) {
-            error!("Sending Command failed: {err}");
-        }
-    }
-
     /// Run a synchronous database query without blocking the gRPC runtime.
     async fn query_database<T, F>(&self, operation: F) -> Result<T, Status>
     where
