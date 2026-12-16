@@ -5488,12 +5488,14 @@ dependencies = [
  "log",
  "parking_lot",
  "serde",
+ "shellexpand",
  "termusic-lib",
  "termusic-playback",
  "tokio",
  "tokio-stream",
  "tokio-util",
  "tonic",
+ "walkdir",
 ]
 
 [[package]]
