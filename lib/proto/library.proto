@@ -7,8 +7,10 @@ import "google/protobuf/timestamp.proto";
 // Interface to work with tracks, request their data and update them.
 // Due to this, it also handles database related operations.
 service Library {
-  // Get basic server information.
+  // Resolve track IDs into full track information.
   rpc GetTracks(RequestedTracks) returns (GetTrackResponse);
+  // Select random tracks, either individually or as one complete album.
+  rpc GetRandomTracks(RandomTracksRequest) returns (RandomTracksResponse);
 
   // Scan a specific path in the database for track metadata.
   // This function will not wait until the full scan has been done!
@@ -40,6 +42,29 @@ message RequestedTracks {
 // The response will only contain unique tracks.
 message GetTrackResponse {
   repeated Track tracks = 1;
+}
+
+// Select a random set of tracks from the library.
+message RandomTracksRequest {
+  oneof selection {
+    RandomTrackSelection tracks = 1;
+    RandomAlbumSelection album = 2;
+  }
+}
+
+// Select unique individual tracks from across the library.
+message RandomTrackSelection {
+  uint32 quantity = 1;
+}
+
+// Select complete random albums until at least this many tracks are returned.
+message RandomAlbumSelection {
+  uint32 total_tracks = 1;
+}
+
+// Track identifiers selected by a random library query.
+message RandomTracksResponse {
+  repeated common.TrackId tracks = 1;
 }
 
 message Track {

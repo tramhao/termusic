@@ -2,19 +2,22 @@ use std::{collections::HashSet, path::Path};
 
 use termusiclib::{
     config::SharedServerSettings,
-    new_database::{Database, album_ops, artist_ops, track_ops},
+    new_database::{
+        Database, album_ops, artist_ops,
+        track_ops::{self, TrackRead},
+    },
     player::{
         playlist_helpers::{PlaylistTrackSource, ScanPathRequest},
         protobuf::{
             common::Empty,
             library::{
-                GetTrackResponse, RequestedTracks, ScanPathDatabaseRequest,
-                SearchAlbumDatabaseRequest, SearchAlbumDatabaseResponse,
+                GetTrackResponse, RandomTracksRequest, RandomTracksResponse, RequestedTracks,
+                ScanPathDatabaseRequest, SearchAlbumDatabaseRequest, SearchAlbumDatabaseResponse,
                 SearchArtistDatabaseRequest, SearchArtistDatabaseResponse, SearchDatabaseRequest,
                 SearchDatabaseResponse, SearchDirectoryDatabaseRequest,
                 SearchDirectoryDatabaseResponse, SearchGenreDatabaseRequest,
                 SearchGenreDatabaseResponse, SearchPlaylistDatabaseRequest,
-                SearchPlaylistDatabaseResponse, library_server::Library,
+                SearchPlaylistDatabaseResponse, library_server::Library, random_tracks_request,
                 search_album_database_request, search_artist_database_request,
                 search_database_request, search_directory_database_request,
                 search_genre_database_request, search_playlist_database_request,
@@ -22,7 +25,7 @@ use termusiclib::{
         },
     },
     track::TrackId,
-    utils::{is_playlist, playlist_get_vec},
+    utils::{is_playlist, playlist_get_vec, take_random},
 };
 use termusicplayback::{
     TrackLoadActorSender, UncachedCallbackSender,
@@ -30,6 +33,9 @@ use termusicplayback::{
 };
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status};
+
+/// Just a safety limit. We may be able to increase or remove this in the future if necessary.
+const MAX_RANDOM_TRACKS: usize = 100_000;
 
 #[derive(Debug)]
 pub struct LibraryService {
@@ -152,6 +158,88 @@ impl Library for LibraryService {
         let reply = GetTrackResponse { tracks };
 
         Ok(Response::new(reply))
+    }
+
+    /// Select unique random tracks, or complete random albums, from the database.
+    async fn get_random_tracks(
+        &self,
+        request: Request<RandomTracksRequest>,
+    ) -> Result<Response<RandomTracksResponse>, Status> {
+        let request = request.into_inner();
+        let selection = request
+            .selection
+            .ok_or_else(|| Status::invalid_argument("Missing random track selection"))?;
+
+        debug!("Selecting random tracks for request: {selection:?}");
+
+        let quantity = match &selection {
+            random_tracks_request::Selection::Tracks(tracks) => tracks.quantity,
+            random_tracks_request::Selection::Album(album) => album.total_tracks,
+        };
+        let quantity = usize::try_from(quantity).unwrap_or(usize::MAX);
+        if quantity > MAX_RANDOM_TRACKS {
+            return Err(Status::invalid_argument(format!(
+                "Quantity exceeds the maximum of {MAX_RANDOM_TRACKS}"
+            )));
+        }
+
+        let tracks = self
+            .query_database(move |db| {
+                let conn = db.get_connection();
+
+                let selected = match selection {
+                    random_tracks_request::Selection::Tracks(selection) => {
+                        let candidates =
+                            track_ops::get_all_tracks(&conn, track_ops::RowOrdering::IdAsc)?;
+
+                        let mut candidates = candidates
+                            .iter()
+                            .map(TrackRead::as_trackid)
+                            .filter_map(Result::ok)
+                            .map(|track| track.as_track_source().into())
+                            .collect();
+
+                        take_random(
+                            &mut candidates,
+                            usize::try_from(selection.quantity).unwrap_or(usize::MAX),
+                        )
+                    }
+                    random_tracks_request::Selection::Album(selection) => {
+                        let mut candidates =
+                            album_ops::get_all_albums(&conn, album_ops::RowOrdering::IdAsc)?;
+                        let total_tracks =
+                            usize::try_from(selection.total_tracks).unwrap_or(usize::MAX);
+                        let mut selected = Vec::new();
+
+                        while selected.len() < total_tracks && !candidates.is_empty() {
+                            let album = take_random(&mut candidates, 1)
+                                .pop()
+                                .expect("candidates is not empty");
+                            let tracks = track_ops::get_tracks_from_album(
+                                &conn,
+                                &album.title,
+                                &album.artist_display,
+                                track_ops::RowOrdering::IdAsc,
+                            )?;
+
+                            selected.extend(
+                                tracks
+                                    .iter()
+                                    .map(TrackRead::as_trackid)
+                                    .filter_map(Result::ok)
+                                    .map(|track| track.as_track_source().into()),
+                            );
+                        }
+
+                        selected
+                    }
+                };
+
+                Ok(selected)
+            })
+            .await?;
+
+        Ok(Response::new(RandomTracksResponse { tracks }))
     }
 
     async fn scan_path_database(

@@ -9,9 +9,13 @@ use either::Either;
 use indoc::{formatdoc, indoc};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 
-use crate::new_database::{
-    artist_ops::{ArtistRead, common_row_to_artistread},
-    track_insert::{path_to_db_comp, validate_path},
+use crate::{
+    new_database::{
+        artist_ops::{ArtistRead, common_row_to_artistread},
+        track_insert::{path_to_db_comp, validate_path},
+    },
+    player::playlist_helpers::PlaylistTrackSource,
+    track::TrackId,
 };
 
 use super::Integer;
@@ -90,6 +94,13 @@ impl TrackRead {
         path.push(file_name);
 
         path
+    }
+
+    /// Try to convert the current instance to a [`TrackId`].
+    /// This may not always work as old data may be stored in the database.
+    pub fn as_trackid(&self) -> Result<TrackId> {
+        let as_source = PlaylistTrackSource::Path(self.as_pathbuf().to_string_lossy().into_owned());
+        TrackId::from_track_source(as_source)
     }
 }
 
