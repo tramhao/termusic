@@ -488,7 +488,7 @@ impl Model {
 
         let download_tracker = DownloadTracker::default();
 
-        let track_cache = TrackCache::new_shared(cmd_to_server_tx.clone());
+        let track_cache = TrackCache::new_shared(cmd_to_server_tx.downgrade());
 
         let mut model = Self {
             app,
