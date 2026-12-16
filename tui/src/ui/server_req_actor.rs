@@ -17,7 +17,7 @@ use crate::{
     },
     ui::{
         model::TxToMain,
-        msg::{GSMsg, Msg, PLMsg, ServerReqResponse},
+        msg::{GSMsg, Msg, PLMsg, SearchCriteria, ServerReqResponse},
         track_cache::SharedTrackCache,
         tui_cmd::{LibraryCmd, PlaylistCmd, TrackLoadRequest, TuiCmd},
     },
@@ -168,6 +168,24 @@ impl ServerRequestActor {
             LibraryCmd::GetTracks(cmd) => self.handle_library_gettracks(cmd).await?,
             LibraryCmd::ScanPath(cmd) => {
                 self.library_client.scan_path_database(cmd).await?;
+            }
+            LibraryCmd::SearchArtists(name) => {
+                let results = self.library_client.search_artists_database(name).await?;
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseSearchResults(SearchCriteria::Artist, results),
+                ));
+            }
+            LibraryCmd::SearchAlbums(name) => {
+                let results = self.library_client.search_albums_database(name).await?;
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseSearchResults(SearchCriteria::Album, results),
+                ));
+            }
+            LibraryCmd::SearchGenres(name) => {
+                let results = self.library_client.search_genres_database(name).await?;
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseSearchResults(SearchCriteria::Genre, results),
+                ));
             }
         }
 

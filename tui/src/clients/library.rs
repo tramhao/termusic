@@ -4,7 +4,12 @@ use anyhow::Result;
 use termusiclib::{
     player::{
         playlist_helpers::ScanPathRequest,
-        protobuf::library::{GetTrackResponse, RequestedTracks, library_client::LibraryClient},
+        protobuf::library::{
+            GetTrackResponse, RequestedTracks, SearchAlbumDatabaseRequest,
+            SearchArtistDatabaseRequest, SearchGenreDatabaseRequest, library_client::LibraryClient,
+            search_album_database_request, search_artist_database_request,
+            search_genre_database_request,
+        },
     },
     track::TrackId,
 };
@@ -38,5 +43,44 @@ impl LibraryConsumer {
         let request = Request::new(req.into());
         self.client.scan_path_database(request).await?;
         Ok(())
+    }
+
+    pub async fn search_artists_database(&mut self, name: Option<String>) -> Result<Vec<String>> {
+        let query_by = match name {
+            Some(name) => search_artist_database_request::QueryBy::Name(name),
+            None => search_artist_database_request::QueryBy::All(true),
+        };
+        let request = Request::new(SearchArtistDatabaseRequest {
+            query_by: Some(query_by),
+        });
+        let response = self.client.search_artist_database(request).await?;
+
+        Ok(response.into_inner().artists)
+    }
+
+    pub async fn search_albums_database(&mut self, name: Option<String>) -> Result<Vec<String>> {
+        let query_by = match name {
+            Some(name) => search_album_database_request::QueryBy::Name(name),
+            None => search_album_database_request::QueryBy::All(true),
+        };
+        let request = Request::new(SearchAlbumDatabaseRequest {
+            query_by: Some(query_by),
+        });
+        let response = self.client.search_album_database(request).await?;
+
+        Ok(response.into_inner().albums)
+    }
+
+    pub async fn search_genres_database(&mut self, name: Option<String>) -> Result<Vec<String>> {
+        let query_by = match name {
+            Some(name) => search_genre_database_request::QueryBy::Name(name),
+            None => search_genre_database_request::QueryBy::All(true),
+        };
+        let request = Request::new(SearchGenreDatabaseRequest {
+            query_by: Some(query_by),
+        });
+        let response = self.client.search_genre_database(request).await?;
+
+        Ok(response.into_inner().genres)
     }
 }
