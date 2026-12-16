@@ -166,6 +166,7 @@ impl ServerRequestActor {
     }
 
     /// Handle track requests.
+    #[allow(clippy::too_many_lines)]
     async fn handle_library_cmd(&mut self, cmd: LibraryCmd) -> Result<()> {
         match cmd {
             LibraryCmd::GetTracks(cmd) => self.handle_library_gettracks(cmd).await?,
@@ -211,10 +212,14 @@ impl ServerRequestActor {
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Directory, results),
                 ));
             }
-            LibraryCmd::SearchAllTracks { request_id, text } => {
+            LibraryCmd::SearchAllTracks {
+                request_id,
+                cancellation_token,
+                text,
+            } => {
                 let Some(tracks) = self
                     .library_client
-                    .search_tracks_database(QueryBy::Text(text))
+                    .search_tracks_database(QueryBy::Text(text), &cancellation_token)
                     .await?
                 else {
                     return Ok(());
@@ -225,6 +230,7 @@ impl ServerRequestActor {
             }
             LibraryCmd::SearchTracks {
                 request_id,
+                cancellation_token,
                 criteria,
                 values,
                 action,
@@ -239,8 +245,10 @@ impl ServerRequestActor {
                         SearchCriteria::Playlist => QueryBy::Playlist(value),
                         SearchCriteria::Directory => QueryBy::Directory(value),
                     };
-                    let Some(found_tracks) =
-                        self.library_client.search_tracks_database(query).await?
+                    let Some(found_tracks) = self
+                        .library_client
+                        .search_tracks_database(query, &cancellation_token)
+                        .await?
                     else {
                         return Ok(());
                     };

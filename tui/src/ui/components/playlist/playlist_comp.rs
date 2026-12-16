@@ -21,6 +21,7 @@ use termusiclib::player::{
 };
 use termusiclib::track::{DurationFmtShort, TrackId};
 use termusiclib::utils::is_playlist;
+use tokio_util::sync::CancellationToken;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::component::{AppComponent, Component};
 use tuirealm::event::Event;
@@ -537,6 +538,7 @@ impl Model {
     fn playlist_add_playlist(&mut self, playlist_path: &Path) {
         self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
             request_id: next_search_tracks_request_id(),
+            cancellation_token: CancellationToken::new(),
             criteria: SearchCriteria::Playlist,
             values: vec![playlist_path.to_string_lossy().into_owned()],
             action: DatabaseTrackSearchAction::AddToPlaylist,
