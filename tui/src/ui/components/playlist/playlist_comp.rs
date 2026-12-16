@@ -23,7 +23,7 @@ use termusiclib::player::{
     PlaylistSwapInfo,
 };
 use termusiclib::track::DurationFmtShort;
-use termusiclib::utils::{filetype_supported, is_playlist, playlist_get_vec};
+use termusiclib::utils::{filetype_supported, is_playlist};
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::component::{AppComponent, Component};
 use tuirealm::event::Event;
@@ -50,9 +50,9 @@ use crate::ui::components::playlist::playlist_mock::{
 use crate::ui::components::popups::general_search::{build_table, update_search};
 use crate::ui::ids::Id;
 use crate::ui::model::{SharedPlaylist, TUIPlaylist, TermusicLayout, UserEvent};
-use crate::ui::msg::{GSMsg, Msg, PLMsg, SearchCriteria, SortPopupMsg};
+use crate::ui::msg::{DatabaseTrackSearchAction, GSMsg, Msg, PLMsg, SearchCriteria, SortPopupMsg};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
-use crate::ui::tui_cmd::{PlaylistCmd, TuiCmd};
+use crate::ui::tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd};
 use termusiclib::track::TrackId;
 
 /// The minimal difference before the cache capacity gets adjusted.
@@ -538,26 +538,12 @@ impl Model {
     }
 
     /// Add a playlist (like m3u) to the playlist.
-    fn playlist_add_playlist(&mut self, playlist_path: &Path) -> Result<()> {
-        let vec = playlist_get_vec(playlist_path)?;
-
-        let sources = vec
-            .into_iter()
-            .map(|v| {
-                if v.starts_with("http") {
-                    PlaylistTrackSource::Url(v)
-                } else {
-                    PlaylistTrackSource::Path(v)
-                }
-            })
-            .collect();
-
-        let playlist_len = self.playback.playlist.read().len();
-        self.command(TuiCmd::Playlist(PlaylistCmd::AddTrack(
-            PlaylistAddTrack::new_vec(u64::try_from(playlist_len).unwrap(), sources),
-        )));
-
-        Ok(())
+    fn playlist_add_playlist(&mut self, playlist_path: &Path) {
+        self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
+            criteria: SearchCriteria::Playlist,
+            values: vec![playlist_path.to_string_lossy().into_owned()],
+            action: DatabaseTrackSearchAction::AddToPlaylist,
+        }));
     }
 
     /// Add a podcast episode to the playlist.
@@ -598,9 +584,9 @@ impl Model {
     /// Add the `current_node`, regardless if it is a Track, dir, playlist, etc.
     ///
     /// See [`Model::playlist_add_episode`] for podcast episode adding
-    pub fn playlist_add(&mut self, path: &Path) -> Result<()> {
+    pub fn playlist_add(&mut self, path: &Path) {
         if !path.exists() {
-            return Ok(());
+            return;
         }
         if path.is_dir() {
             let new_items_vec = Self::playlist_get_dir_entries(path);
@@ -615,18 +601,17 @@ impl Model {
                 PlaylistAddTrack::new_vec(u64::try_from(playlist_len).unwrap(), sources),
             )));
 
-            return Ok(());
+            return;
         }
-        self.playlist_add_item(path)?;
+        self.playlist_add_item(path);
         self.playlist_sync();
-        Ok(())
     }
 
     /// Add a Track or a Playlist to the playlist
-    fn playlist_add_item(&mut self, path: &Path) -> Result<()> {
+    fn playlist_add_item(&mut self, path: &Path) {
         if is_playlist(path) {
-            self.playlist_add_playlist(path)?;
-            return Ok(());
+            self.playlist_add_playlist(path);
+            return;
         }
         let source = if path.starts_with("http") {
             PlaylistTrackSource::Url(path.to_string_lossy().to_string())
@@ -638,8 +623,6 @@ impl Model {
         self.command(TuiCmd::Playlist(PlaylistCmd::AddTrack(
             PlaylistAddTrack::new_single(u64::try_from(playlist_len).unwrap(), source),
         )));
-
-        Ok(())
     }
 
     /// Add [`TrackDB`] to the playlist

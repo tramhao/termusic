@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, path::Path};
 
 use termusiclib::{
     config::SharedServerSettings,
@@ -22,7 +22,7 @@ use termusiclib::{
         },
     },
     track::TrackId,
-    utils::is_playlist,
+    utils::{is_playlist, playlist_get_vec},
 };
 use termusicplayback::{
     TrackLoadActorSender, UncachedCallbackSender,
@@ -315,6 +315,24 @@ impl Library for LibraryService {
                         track_ops::get_tracks_from_genre(
                             &conn,
                             genre,
+                            track_ops::RowOrdering::IdAsc,
+                        )?
+                    }
+                    search_database_request::QueryBy::Playlist(playlist) => {
+                        let mut tracks = Vec::new();
+                        for item in playlist_get_vec(Path::new(&playlist))? {
+                            if let Ok(track) =
+                                track_ops::get_track_from_path(&conn, Path::new(&item))
+                            {
+                                tracks.push(track);
+                            }
+                        }
+                        tracks
+                    }
+                    search_database_request::QueryBy::Directory(directory) => {
+                        track_ops::get_tracks_from_directory(
+                            &conn,
+                            Path::new(&directory),
                             track_ops::RowOrdering::IdAsc,
                         )?
                     }

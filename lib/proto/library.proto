@@ -136,7 +136,7 @@ message SearchGenreDatabaseResponse {
   repeated string genres = 1;
 }
 
-// Search the database for tracks, either by artist, album, genre, or title.
+// Search for tracks by artist, album, genre, playlist path, or directory path.
 message SearchDatabaseRequest {
   oneof query_by {
     bool all = 1;
@@ -145,7 +145,12 @@ message SearchDatabaseRequest {
     string album = 3;
     string genre = 4;
 
-    // string title = 5;
+    // The playlist option does not quite work like the others,
+    // as it reads the given path as a playlist file, and resolves all the tracks within; NOT via database.
+    string playlist = 5;
+    string directory = 6;
+
+    // string title = 7;
   }
 }
 

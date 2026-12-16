@@ -388,7 +388,7 @@ impl Model {
         }
     }
 
-    pub fn general_search_after_library_add_playlist(&mut self) -> Result<()> {
+    pub fn general_search_after_library_add_playlist(&mut self) {
         if let Ok(State::Single(StateValue::Usize(index))) = self.app.state(&Id::GeneralSearchTable)
             && let Some(table) = self
                 .app
@@ -403,9 +403,8 @@ impl Model {
         {
             let text = text_span.to_string();
             let path = Path::new(&text);
-            self.playlist_add(path)?;
+            self.playlist_add(path);
         }
-        Ok(())
     }
 
     pub fn general_search_after_playlist_select(&mut self) {
@@ -487,7 +486,7 @@ impl Model {
     pub fn general_search_after_database_add_playlist(&mut self) -> Result<()> {
         let track = self.general_search_get_info(3)?;
         let path = Path::new(&track);
-        self.playlist_add(path)?;
+        self.playlist_add(path);
         Ok(())
     }
 
