@@ -687,10 +687,8 @@ impl Model {
                     .get(index)
                     .and_then(Track::path)
                     .map(Path::to_path_buf);
-                if let Some(file) = file
-                    && let Err(e) = self.playlist_add(&file)
-                {
-                    self.mount_error_popup(e.context("playlist add"));
+                if let Some(file) = file {
+                    self.playlist_add(&file);
                 }
             }
             DBMsg::AddAllToPlaylist => {
@@ -905,11 +903,7 @@ impl Model {
                 let _ = self.umount_general_search();
             }
 
-            GSMsg::PopupCloseLibraryAddPlaylist => {
-                if let Err(e) = self.general_search_after_library_add_playlist() {
-                    self.mount_error_popup(e.context("general search"));
-                }
-            }
+            GSMsg::PopupCloseLibraryAddPlaylist => self.general_search_after_library_add_playlist(),
             GSMsg::PopupCloseOkLibraryLocate => {
                 self.general_search_after_library_select();
                 let _ = self.umount_general_search();
@@ -977,9 +971,7 @@ impl Model {
     fn update_playlist(&mut self, msg: PLMsg) {
         match msg {
             PLMsg::Add(current_node) => {
-                if let Err(e) = self.playlist_add(&current_node) {
-                    self.mount_error_popup(e.context("playlist add"));
-                }
+                self.playlist_add(&current_node);
             }
             PLMsg::Delete(index) => {
                 self.playlist_delete_item(index);

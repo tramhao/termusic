@@ -217,7 +217,8 @@ impl ServerRequestActor {
                         SearchCriteria::Artist => QueryBy::Artist(value),
                         SearchCriteria::Album => QueryBy::Album(value),
                         SearchCriteria::Genre => QueryBy::Genre(value),
-                        SearchCriteria::Directory | SearchCriteria::Playlist => continue,
+                        SearchCriteria::Playlist => QueryBy::Playlist(value),
+                        SearchCriteria::Directory => QueryBy::Directory(value),
                     };
                     for track in self.library_client.search_tracks_database(query).await? {
                         if unique.insert(track.as_trackid()) {

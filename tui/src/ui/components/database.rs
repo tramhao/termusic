@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::Result;
@@ -8,7 +7,6 @@ use termusiclib::config::SharedTuiSettings;
 use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::new_database::track_ops;
 use termusiclib::track::Track;
-use termusiclib::utils::playlist_get_vec;
 use tui_realm_stdlib::components::List;
 use tui_realm_stdlib::prop_ext::CommonHighlight;
 use tuirealm::command::{Cmd, CmdResult, Direction, Position};
@@ -616,78 +614,6 @@ impl Model {
         self.app.active(&Id::DBListSearchResult).ok();
     }
 
-    /// Assemble a list of tracks for the [`Playlist`](SearchCriteria::Playlist) search criteria.
-    fn database_search_playlist(&mut self, playlist_path: &str) -> Option<Vec<Track>> {
-        let path = Path::new(playlist_path);
-
-        let lines = match playlist_get_vec(path) {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve playlist: {err}");
-                return None;
-            }
-        };
-
-        let mut result = Vec::with_capacity(lines.len());
-        let conn = self.db.get_connection();
-        for item in lines {
-            let path = Path::new(&item);
-            let track = track_ops::get_track_from_path(&conn, path);
-            if let Ok(i) = track {
-                result.push(i.into());
-            }
-        }
-
-        if result.is_empty() {
-            return None;
-        }
-
-        Some(result)
-    }
-
-    /// Assemble a list of tracks for the [`Directory`](SearchCriteria::Directory) search criteria.
-    fn database_search_directory(&mut self, directory_path: &str) -> Option<Vec<Track>> {
-        let conn = self.db.get_connection();
-        let dir = Path::new(directory_path);
-        let all_tracks =
-            track_ops::get_tracks_from_directory(&conn, dir, track_ops::RowOrdering::IdAsc);
-
-        let mut result = match all_tracks {
-            Ok(v) => v,
-            Err(err) => {
-                warn!("Failed to retrieve tracks: {err}");
-                return None;
-            }
-        };
-
-        if result.is_empty() {
-            return None;
-        }
-
-        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
-
-        Some(result.into_iter().map(Into::into).collect())
-    }
-
-    /// Find all tracks for [`SearchCriteria::Playlist`] and [`SearchCriteria::Directory`] criteria.
-    /// It does **NOT** handle other criteria anymore. Those are handled by requesting from the server.
-    ///
-    /// For the [`Playlist`](SearchCriteria::Playlist) case, `val` is the path of the playlist.
-    ///
-    /// Returns [`None`] if no tracks match the given criteria or an error occurs during retrieval.
-    // TODO: replace this function with server-side.
-    fn database_get_tracks_by_criteria_local(
-        &mut self,
-        criteria: SearchCriteria,
-        val: &str,
-    ) -> Option<Vec<Track>> {
-        match criteria {
-            SearchCriteria::Playlist => self.database_search_playlist(val),
-            SearchCriteria::Directory => self.database_search_directory(val),
-            SearchCriteria::Artist | SearchCriteria::Album | SearchCriteria::Genre => None,
-        }
-    }
-
     /// Request tracks for the selected criteria values from the server.
     fn database_request_tracks(&mut self, values: Vec<String>, action: DatabaseTrackSearchAction) {
         self.command(TuiCmd::Library(LibraryCmd::SearchTracks {
@@ -703,19 +629,9 @@ impl Model {
             return;
         };
 
-        if let Some(tracks) =
-            self.database_get_tracks_by_criteria_local(self.dw.criteria, &at_index)
-        {
-            self.database_apply_track_search_results(
-                self.dw.criteria,
-                DatabaseTrackSearchAction::Populate,
-                tracks,
-            );
-        } else {
-            self.dw.search_tracks.clear();
-            self.database_sync_tracks_results();
-            self.database_request_tracks(vec![at_index], DatabaseTrackSearchAction::Populate);
-        }
+        self.dw.search_tracks.clear();
+        self.database_sync_tracks_results();
+        self.database_request_tracks(vec![at_index], DatabaseTrackSearchAction::Populate);
     }
 
     /// Add tracks without requiring the local database representation.
@@ -764,51 +680,19 @@ impl Model {
             return;
         };
 
-        if let Some(tracks) = self.database_get_tracks_by_criteria_local(self.dw.criteria, &value) {
-            self.database_add_tracks(&tracks);
-        } else {
-            self.database_request_tracks(vec![value], DatabaseTrackSearchAction::AddToPlaylist);
-        }
+        self.database_request_tracks(vec![value], DatabaseTrackSearchAction::AddToPlaylist);
     }
 
     /// Add all Results (from view `Result`) to the playlist.
     pub fn database_add_all_results(&mut self) {
         let _ = self.umount_results_add_confirm_database();
         if !self.dw.search_results.is_empty() {
-            // make sure we only add each track once
-            let mut unique = HashSet::new();
-            let mut tracks = Vec::new();
             let search_results = self.dw.search_results.clone();
 
             // Looking up every result can be expensive for large libraries. Remote queries stay
             // asynchronous so the TUI remains responsive while the server resolves all tracks.
             trace!("Slow section start: database lookup");
-
-            if matches!(
-                self.dw.criteria,
-                SearchCriteria::Artist | SearchCriteria::Album | SearchCriteria::Genre
-            ) {
-                self.database_request_tracks(
-                    search_results,
-                    DatabaseTrackSearchAction::AddToPlaylist,
-                );
-                return;
-            }
-
-            for result in search_results {
-                if let Some(res) =
-                    self.database_get_tracks_by_criteria_local(self.dw.criteria, &result)
-                {
-                    for track in res {
-                        if unique.insert(track.as_trackid()) {
-                            tracks.push(track);
-                        }
-                    }
-                }
-            }
-
-            trace!("Slow section stop: handing over tracks");
-            self.database_add_tracks(&tracks);
+            self.database_request_tracks(search_results, DatabaseTrackSearchAction::AddToPlaylist);
         }
     }
 
