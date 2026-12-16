@@ -6,7 +6,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use termusiclib::config::v2::server::{ScanDepth, config_extra::ServerConfigVersionedDefaulted};
+use termusiclib::{
+    config::v2::server::{ScanDepth, config_extra::ServerConfigVersionedDefaulted},
+    player::playlist_helpers::ScanPathRequest,
+};
 use tuirealm::{
     props::{LineStatic, TableBuilder},
     subscription::{EventClause, Sub, SubClause},
@@ -20,7 +23,7 @@ use crate::ui::{
     ids::Id,
     model::{Model, UserEvent},
     msg::{LIMsg, LINodeReady, LINodeReadySub, LIReloadData, LIReloadPathData, LIReqNode, Msg},
-    tui_cmd::TuiCmd,
+    tui_cmd::{LibraryCmd, TuiCmd},
 };
 
 /// Get all subscriptions for the [`OrxMusicLibraryComponent`] Component.
@@ -105,14 +108,23 @@ impl Model {
             debug!("library reload, given path is not absolute! {path:#?}");
         }
 
-        let config_read = self.config_server.read_recursive();
-        for dir in &self.config_server.read().settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
+        let dirs = self
+            .config_server
+            .read()
+            .settings
+            .player
+            .music_dirs
+            .iter()
+            .map(|path| shellexpand::path::tilde(path).into_owned())
+            .collect::<Vec<_>>();
 
-            if path.starts_with(absolute_dir)
-                && let Err(err) = self.db.scan_path(&path, &config_read, false)
-            {
-                error!("Error scanning path {:#?}: {err:#?}", path.display());
+        for dir in dirs {
+            if path.starts_with(&dir) {
+                self.command(TuiCmd::Library(LibraryCmd::ScanPath(ScanPathRequest {
+                    path: dir,
+                    recursive: true,
+                    replace: false,
+                })));
             }
         }
 

@@ -14,7 +14,7 @@ use termusiclib::config::{ServerOverlay, SharedServerSettings, SharedTuiSettings
 use termusiclib::new_database::Database;
 use termusiclib::new_database::track_ops::TrackRead;
 use termusiclib::player::RunningStatus;
-use termusiclib::player::playlist_helpers::PlaylistTrackSource;
+use termusiclib::player::playlist_helpers::{PlaylistTrackSource, ScanPathRequest};
 use termusiclib::player::protobuf::queue::PlaylistState;
 use termusiclib::podcast::{Podcast, PodcastFeed, db::Database as DBPod};
 use termusiclib::songtag::SongTag;
@@ -36,6 +36,7 @@ use crate::ui::model::youtube_options::YoutubeOptions;
 use crate::ui::msg::{ConfigEditorLayout, Msg, SearchCriteria};
 use crate::ui::server_req_actor::TuiCmdSender;
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
+use crate::ui::tui_cmd::LibraryCmd;
 #[cfg(all(feature = "cover-ueberzug", not(target_os = "windows")))]
 use crate::ui::ueberzug::UeInstance;
 pub use download_tracker::DownloadTracker;
@@ -584,17 +585,23 @@ impl Model {
     }
 
     /// Trigger a database scan for all music roots.
-    fn scan_all_music_roots(&self) {
-        let config_server = self.config_server.read();
-        for dir in &config_server.settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
+    fn scan_all_music_roots(&mut self) {
+        let dirs = self
+            .config_server
+            .read()
+            .settings
+            .player
+            .music_dirs
+            .iter()
+            .map(|path| shellexpand::path::tilde(path).into_owned())
+            .collect::<Vec<_>>();
 
-            if let Err(err) = self.db.scan_path(&absolute_dir, &config_server, false) {
-                error!(
-                    "Error scanning path {:#?}: {err:#?}",
-                    absolute_dir.display()
-                );
-            }
+        for dir in dirs {
+            self.command(TuiCmd::Library(LibraryCmd::ScanPath(ScanPathRequest {
+                path: dir,
+                recursive: true,
+                replace: false,
+            })));
         }
     }
 

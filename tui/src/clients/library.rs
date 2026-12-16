@@ -2,7 +2,10 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 use termusiclib::{
-    player::protobuf::library::{GetTrackResponse, RequestedTracks, library_client::LibraryClient},
+    player::{
+        playlist_helpers::ScanPathRequest,
+        protobuf::library::{GetTrackResponse, RequestedTracks, library_client::LibraryClient},
+    },
     track::TrackId,
 };
 use tonic::{Request, transport::Channel};
@@ -29,5 +32,11 @@ impl LibraryConsumer {
         info!("Got response from server: {response:?}");
 
         Ok(response.into_inner())
+    }
+
+    pub async fn scan_path_database(&mut self, req: ScanPathRequest) -> Result<()> {
+        let request = Request::new(req.into());
+        self.client.scan_path_database(request).await?;
+        Ok(())
     }
 }

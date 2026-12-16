@@ -166,6 +166,9 @@ impl ServerRequestActor {
     async fn handle_library_cmd(&mut self, cmd: LibraryCmd) -> Result<()> {
         match cmd {
             LibraryCmd::GetTracks(cmd) => self.handle_library_gettracks(cmd).await?,
+            LibraryCmd::ScanPath(cmd) => {
+                self.library_client.scan_path_database(cmd).await?;
+            }
         }
 
         Ok(())
