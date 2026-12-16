@@ -109,13 +109,13 @@ impl GeneralPlayer {
         playlist: SharedPlaylist,
         run_info: SharedRunInfo,
         db_podcast: DBPod,
+        db: Database,
         track_cache: SharedTrackCache,
         track_loader_tx: TrackLoadActorSender,
     ) -> Result<Self> {
         let backend = Backend::new_select(backend, config.clone(), cmd_tx.clone());
 
         let config_read = config.read();
-        let db = Database::new_default_path()?;
 
         let mpris = if config.read().settings.player.use_mediacontrols {
             let mut mpris = mpris::Mpris::new(cmd_tx.clone());
