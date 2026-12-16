@@ -424,6 +424,24 @@ impl Library for LibraryService {
                             track_ops::RowOrdering::IdAsc,
                         )?
                     }
+                    search_database_request::QueryBy::Text(text) => {
+                        let text = text.to_lowercase();
+                        let mut tracks =
+                            track_ops::get_all_tracks(&conn, track_ops::RowOrdering::IdAsc)?;
+                        if !text.is_empty() && text != "*" {
+                            tracks.retain(|track| {
+                                [
+                                    track.title.as_deref(),
+                                    track.album.as_ref().map(|album| album.title.as_str()),
+                                    track.artist_display.as_deref(),
+                                ]
+                                .into_iter()
+                                .flatten()
+                                .any(|value| value.to_lowercase().contains(&text))
+                            });
+                        }
+                        tracks
+                    }
                 };
 
                 Ok(tracks.into_iter().map(Into::into).collect())
