@@ -2,8 +2,13 @@ use std::collections::HashSet;
 
 use termusiclib::{
     player::{
-        playlist_helpers::PlaylistTrackSource,
-        protobuf::library::{GetTrackResponse, RequestedTracks, library_server::Library},
+        playlist_helpers::{PlaylistTrackSource, ScanPathRequest},
+        protobuf::{
+            common::Empty,
+            library::{
+                GetTrackResponse, RequestedTracks, ScanPathDatabaseRequest, library_server::Library,
+            },
+        },
     },
     track::TrackId,
 };
@@ -106,5 +111,21 @@ impl Library for LibraryService {
         let reply = GetTrackResponse { tracks };
 
         Ok(Response::new(reply))
+    }
+
+    async fn scan_path_database(
+        &self,
+        request: Request<ScanPathDatabaseRequest>,
+    ) -> Result<Response<Empty>, Status> {
+        let req = request.into_inner();
+        let req: ScanPathRequest = req.try_into().map_err(|err| {
+            Status::invalid_argument(format!("Failed to convert request to proper types: {err}"))
+        })?;
+
+        self.cmd_tx
+            .send(PlayerCmd::ScanPath(req))
+            .map_err(|_| Status::aborted("No worker to process; likely shutting down!"))?;
+
+        Ok(Response::new(Empty {}))
     }
 }
