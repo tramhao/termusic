@@ -175,7 +175,8 @@ message SearchDatabaseRequest {
     string playlist = 5;
     string directory = 6;
 
-    // string title = 7;
+    // Case-insensitive substring search across track title, album, and artist.
+    string text = 7;
   }
 }
 
