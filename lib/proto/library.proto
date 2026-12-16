@@ -19,10 +19,12 @@ service Library {
   rpc SearchAlbumDatabase(SearchAlbumDatabaseRequest) returns (SearchAlbumDatabaseResponse);
   // Search the database for genres.
   rpc SearchGenreDatabase(SearchGenreDatabaseRequest) returns (SearchGenreDatabaseResponse);
+  // Search configured music directories for playlists.
+  rpc SearchPlaylistDatabase(SearchPlaylistDatabaseRequest) returns (SearchPlaylistDatabaseResponse);
+  // Search the database for directories containing tracks.
+  rpc SearchDirectoryDatabase(SearchDirectoryDatabaseRequest) returns (SearchDirectoryDatabaseResponse);
   // Search the database for tracks.
   rpc SearchTracksDatabase(SearchDatabaseRequest) returns (SearchDatabaseResponse);
-
-  // TODO: search by playlist & by directory?
 }
 
 // Request to resolve some TrackIds into full Track information.
@@ -145,6 +147,34 @@ message SearchDatabaseRequest {
 
     // string title = 5;
   }
+}
+
+// Search for playlists, either get all, or by full / partial path.
+message SearchPlaylistDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string path = 2;
+  }
+}
+
+// All the found playlist paths.
+message SearchPlaylistDatabaseResponse {
+  repeated string playlists = 1;
+}
+
+// Search the database for directories, either get all, or by full / partial path.
+message SearchDirectoryDatabaseRequest {
+  oneof query_by {
+    bool all = 1;
+
+    string path = 2;
+  }
+}
+
+// All the found directory paths.
+message SearchDirectoryDatabaseResponse {
+  repeated string directories = 1;
 }
 
 // All the found tracks.

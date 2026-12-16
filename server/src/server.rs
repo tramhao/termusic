@@ -188,7 +188,12 @@ async fn actual_main() -> Result<()> {
         PlayerControlService::new(cmd_tx.clone(), config.clone(), run_info.clone());
     let queue_ctrl_svc = QueueControlService::new(cmd_tx.clone(), config.clone(), playlist.clone());
     let stream_svc = StreamEventsService::new(stream_tx.clone());
-    let library_svc = LibraryService::new(cmd_tx.clone(), track_loader_tx.clone(), db.clone());
+    let library_svc = LibraryService::new(
+        cmd_tx.clone(),
+        track_loader_tx.clone(),
+        db.clone(),
+        config.clone(),
+    );
     let playerstats = player_ctrl_svc.player_stats.clone();
 
     let cmd_tx_ctrlc = cmd_tx.clone();
