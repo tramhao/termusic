@@ -5,7 +5,10 @@ use termusiclib::{
     player::playlist_helpers::PlaylistRemoveTrackType,
     track::{Track, TrackId},
 };
-use tokio::{sync::mpsc::UnboundedReceiver, task::JoinHandle};
+use tokio::{
+    sync::mpsc::{UnboundedReceiver, UnboundedSender},
+    task::JoinHandle,
+};
 use tonic::transport::Channel;
 
 use crate::{
@@ -20,6 +23,9 @@ use crate::{
     },
 };
 
+pub type TuiCmdSender = UnboundedSender<TuiCmd>;
+pub type TuiCmdReciever = UnboundedReceiver<TuiCmd>;
+
 /// Actor that handles all requests to the Server via GRPC.
 ///
 /// This actor can be given commands via [`TuiCmd`] and responds on [`TxToMain`].
@@ -29,7 +35,7 @@ pub struct ServerRequestActor {
     queue_client: QueueControlConsumer,
     library_client: LibraryConsumer,
 
-    rx_cmd: UnboundedReceiver<TuiCmd>,
+    rx_cmd: TuiCmdReciever,
     tx_main: TxToMain,
     track_cache: SharedTrackCache,
 }
@@ -40,7 +46,7 @@ impl ServerRequestActor {
     /// To shutdown this actor, close `rx_cmd` channel.
     pub fn start_actor(
         raw_client: Channel,
-        rx_cmd: UnboundedReceiver<TuiCmd>,
+        rx_cmd: TuiCmdReciever,
         tx_main: TxToMain,
         track_cache: SharedTrackCache,
     ) -> JoinHandle<()> {
