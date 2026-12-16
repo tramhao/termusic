@@ -11,8 +11,8 @@ use termusiclib::player::playlist_helpers::{PlaylistAddTrack, PlaylistTrackSourc
 use termusiclib::utils::get_parent_folder;
 use tokio::sync::mpsc::error::SendError;
 
-use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
 use crate::ui::track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN};
+use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd, TuiCmdSender};
 use termusiclib::track::TrackId;
 
 /// A Playlist with all the tracks and options
@@ -26,11 +26,11 @@ pub struct TUIPlaylist {
     /// The last window requested for predictive caching, not a guarantee of loaded tracks.
     last_requested_range: Option<Range<usize>>,
 
-    cache_tx: TrackLoadActorSender,
+    cache_tx: TuiCmdSender,
 }
 
 impl TUIPlaylist {
-    pub fn new(tx: TrackLoadActorSender) -> Self {
+    pub fn new(tx: TuiCmdSender) -> Self {
         Self {
             tracks: Vec::new(),
             current_track_idx: None,
@@ -325,17 +325,16 @@ impl TUIPlaylist {
             .min(self.tracks.len());
         let range = current_idx..end;
         let tracks = HashSet::from_iter(self.tracks[range.clone()].iter().cloned());
-        match self.request_data(TMPTrackLoadMsg::PinnedVec(tracks)) {
+        match self.request_data(TrackLoadRequest::Pinned(tracks)) {
             Ok(()) => self.last_requested_range = Some(range),
             Err(err) => error!("Failed to request pinned tracks: {err}"),
         }
     }
 
-    /// Send the given message to the Track loader.
-    ///
-    /// This function is meant to be temorary until the track loader is integrated via protobuf.
-    pub fn request_data(&self, msg: TMPTrackLoadMsg) -> Result<(), SendError<TMPTrackLoadMsg>> {
-        self.cache_tx.send(msg)
+    /// Send a track-loading request to the server request actor.
+    pub fn request_data(&self, msg: TrackLoadRequest) -> Result<(), SendError<TuiCmd>> {
+        self.cache_tx
+            .send(TuiCmd::Library(LibraryCmd::GetTracks(msg)))
     }
 }
 
@@ -348,8 +347,8 @@ mod tests {
         use tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
 
         use super::super::TUIPlaylist;
-        use crate::ui::model::TMPTrackLoadMsg;
         use crate::ui::track_cache::PINNED_TRACKS_LOAD;
+        use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd};
         use termusiclib::config::v2::server::LoopMode;
         use termusiclib::player::playlist_helpers::{PlaylistAddTrack, PlaylistTrackSource};
         use termusiclib::track::TrackId;
@@ -359,10 +358,7 @@ mod tests {
         /// Returns a tuple containing the playlist and the receiver for track load messages.
         fn create_fixture(
             tracks: Range<usize>,
-        ) -> (
-            TUIPlaylist,
-            tokio::sync::mpsc::UnboundedReceiver<TMPTrackLoadMsg>,
-        ) {
+        ) -> (TUIPlaylist, tokio::sync::mpsc::UnboundedReceiver<TuiCmd>) {
             let (tx, rx) = unbounded_channel();
             let mut playlist = TUIPlaylist::new(tx);
 
@@ -389,7 +385,10 @@ mod tests {
             playlist.set_current_track_index(1).unwrap();
 
             let expected = create_expected(1..11, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
 
             playlist.set_current_track_index(2).unwrap();
 
@@ -404,7 +403,10 @@ mod tests {
             playlist.set_current_track_index(7).unwrap();
 
             let expected = create_expected(7..12, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
 
             playlist.set_current_track_index(11).unwrap();
             assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
@@ -418,14 +420,20 @@ mod tests {
 
             playlist.set_current_track_index(11).unwrap();
             let expected = create_expected(11..21, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
 
             playlist.set_current_track_index(12).unwrap();
             assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
 
             playlist.set_current_track_index(0).unwrap();
             let expected = create_expected(0..10, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
         }
 
         #[test]
@@ -436,11 +444,17 @@ mod tests {
 
             playlist.swap(2, 11).unwrap();
             let expected = create_expected(1..11, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
 
             playlist.remove_simple(2).unwrap();
             let expected = create_expected(1..11, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
 
             playlist
                 .add_tracks(PlaylistAddTrack::new_single(
@@ -449,7 +463,10 @@ mod tests {
                 ))
                 .unwrap();
             let expected = create_expected(1..11, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
         }
 
         #[test]
@@ -465,7 +482,10 @@ mod tests {
             playlist.set_loop_mode(LoopMode::Playlist);
             playlist.set_current_track_index(2).unwrap();
             let expected = create_expected(2..12, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
         }
 
         #[test]
@@ -477,11 +497,17 @@ mod tests {
 
             playlist.set_current_track_index(0).unwrap();
             let expected = create_expected(0..10, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
 
             playlist.set_current_track_index(11).unwrap();
             let expected = create_expected(11..12, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
         }
 
         #[test]
@@ -504,7 +530,10 @@ mod tests {
 
             playlist.set_current_track_index(load_by).unwrap();
             let expected = create_expected(load_by..load_by + 5, playlist.tracks());
-            assert_eq!(rx.try_recv().unwrap(), TMPTrackLoadMsg::PinnedVec(expected));
+            assert_eq!(
+                rx.try_recv().unwrap(),
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
+            );
         }
     }
 }

@@ -1152,9 +1152,6 @@ impl Model {
                     true,
                 );
             }
-            ServerReqResponse::LibraryGetTracks(tracks) => {
-                todo!();
-            }
         }
     }
 

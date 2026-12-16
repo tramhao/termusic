@@ -5,11 +5,16 @@ use termusiclib::player::playlist_helpers::{
 };
 use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
 use termusiclib::track::TrackId;
+use tokio::sync::mpsc::UnboundedSender;
+use tokio_util::sync::CancellationToken;
+
+/// Sender for commands handled by the server request actor.
+pub type TuiCmdSender = UnboundedSender<TuiCmd>;
 
 #[allow(clippy::doc_link_with_quotes)]
 /// Enum for Commands to send to the Services to send to the server.
 // This is completely different from playback's PlayerCmd, as the tui may need to handle stuff differently and not need all variants
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TuiCmd {
     TogglePause,
     // Play,
@@ -36,7 +41,7 @@ pub enum TuiCmd {
 }
 
 /// Enum for Commands to send specificly for Playlist
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PlaylistCmd {
     PlaySpecific(PlaylistPlaySpecific),
     AddTrack(PlaylistAddTrack),
@@ -55,8 +60,23 @@ pub enum PlaylistCmd {
     SelfReloadPlaylist,
 }
 
+/// A request for tracks managed by [`LibraryCmd::GetTracks`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackLoadRequest {
+    /// Load one track and optionally notify the currently-playing UI.
+    Track(TrackId, bool),
+    /// Refresh the set of tracks that are pinned.
+    Pinned(HashSet<TrackId>),
+    /// Load tracks for search without caching newly fetched data.
+    ///
+    /// Cancelling the token discards the in-flight response when possible.
+    Uncached(HashSet<TrackId>, CancellationToken),
+}
+
 /// Enum for Commands to send specificly for Library/Database interactions
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LibraryCmd {
-    GetTracks(HashSet<TrackId>),
+    /// Get fully loaded tracks from the server and route them according to the
+    /// supplied [`TrackLoadRequest`].
+    GetTracks(TrackLoadRequest),
 }

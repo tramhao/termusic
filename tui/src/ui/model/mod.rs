@@ -28,11 +28,10 @@ use tuirealm::application::Application;
 use tuirealm::terminal::{CrosstermTerminalAdapter, TerminalAdapter, TerminalResult};
 
 use super::components::TETrack;
-use super::tui_cmd::TuiCmd;
+use super::tui_cmd::{TuiCmd, TuiCmdSender};
 use crate::CombinedSettings;
 use crate::ui::ids::Id;
 use crate::ui::model::ports::stream_events::{PortStreamEvents, WrappedStreamEvents};
-use crate::ui::model::tmp_trackloader::TrackLoadActor;
 use crate::ui::model::youtube_options::YoutubeOptions;
 use crate::ui::msg::{ConfigEditorLayout, Msg, SearchCriteria};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
@@ -41,13 +40,11 @@ use crate::ui::ueberzug::UeInstance;
 pub use download_tracker::DownloadTracker;
 pub use playlist::TUIPlaylist;
 use termusiclib::track::TrackId;
-pub use tmp_trackloader::{TMPTrackLoadMsg, TrackLoadActorSender};
 pub use user_events::UserEvent;
 
 mod download_tracker;
 mod playlist;
 mod ports;
-mod tmp_trackloader;
 mod update;
 mod user_events;
 mod view;
@@ -163,7 +160,7 @@ pub struct Playback {
 }
 
 impl Playback {
-    fn new(cache: SharedTrackCache, tx: TrackLoadActorSender) -> Self {
+    fn new(cache: SharedTrackCache, tx: TuiCmdSender) -> Self {
         let playlist = Arc::new(RwLock::new(playlist::TUIPlaylist::new(tx)));
 
         Self {
@@ -490,18 +487,7 @@ impl Model {
 
         let download_tracker = DownloadTracker::default();
 
-        let (tx_trackload, rx_trackload) = unbounded_channel();
-        let track_cache = TrackCache::new_shared(tx_trackload.clone());
-
-        let jh = TrackLoadActor::start_actor(
-            rx_trackload,
-            tx_to_main.clone(),
-            track_cache.clone(),
-            db_podcast.clone(),
-            // we just use the taskpool we have as a global cancel
-            taskpool.get_cancel_token(),
-        );
-        drop(jh);
+        let track_cache = TrackCache::new_shared(cmd_to_server_tx.clone());
 
         let mut model = Self {
             app,
@@ -540,7 +526,7 @@ impl Model {
             tx_to_main,
             download_tracker,
             current_track_lyric: None,
-            playback: Playback::new(track_cache, tx_trackload),
+            playback: Playback::new(track_cache, cmd_to_server_tx.clone()),
             cmd_to_server_tx,
             xywh,
         };
