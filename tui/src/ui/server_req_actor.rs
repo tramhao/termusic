@@ -1,5 +1,10 @@
-use anyhow::Result;
-use termusiclib::{player::playlist_helpers::PlaylistRemoveTrackType, track::Track};
+use std::{collections::HashSet, sync::Arc};
+
+use anyhow::{Context, Result};
+use termusiclib::{
+    player::playlist_helpers::PlaylistRemoveTrackType,
+    track::{Track, TrackId},
+};
 use tokio::{sync::mpsc::UnboundedReceiver, task::JoinHandle};
 use tonic::transport::Channel;
 
@@ -9,8 +14,9 @@ use crate::{
     },
     ui::{
         model::TxToMain,
-        msg::{Msg, ServerReqResponse},
-        tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd},
+        msg::{GSMsg, Msg, PLMsg, ServerReqResponse},
+        track_cache::SharedTrackCache,
+        tui_cmd::{LibraryCmd, PlaylistCmd, TrackLoadRequest, TuiCmd},
     },
 };
 
@@ -25,6 +31,7 @@ pub struct ServerRequestActor {
 
     rx_cmd: UnboundedReceiver<TuiCmd>,
     tx_main: TxToMain,
+    track_cache: SharedTrackCache,
 }
 
 impl ServerRequestActor {
@@ -35,6 +42,7 @@ impl ServerRequestActor {
         raw_client: Channel,
         rx_cmd: UnboundedReceiver<TuiCmd>,
         tx_main: TxToMain,
+        track_cache: SharedTrackCache,
     ) -> JoinHandle<()> {
         let server_client = ServerControlConsumer::new(raw_client.clone());
         let player_client = PlayerControlConsumer::new(raw_client.clone());
@@ -49,6 +57,7 @@ impl ServerRequestActor {
 
             rx_cmd,
             tx_main,
+            track_cache,
         };
 
         tokio::spawn(Self::run(obj))
@@ -146,25 +155,95 @@ impl ServerRequestActor {
         Ok(())
     }
 
-    /// Handle Library requests.
+    /// Handle track requests.
     async fn handle_library_cmd(&mut self, cmd: LibraryCmd) -> Result<()> {
         match cmd {
-            LibraryCmd::GetTracks(track_ids) => {
-                let tracks = self.library_client.get_tracks(track_ids).await?;
+            LibraryCmd::GetTracks(cmd) => self.handle_library_gettracks(cmd).await?,
+        }
 
-                let tracks = tracks
-                    .tracks
+        Ok(())
+    }
+
+    /// Load tracks via [`LibraryCmd::GetTracks`] grpc, according to [`TrackLoadRequest`].
+    async fn handle_library_gettracks(&mut self, cmd: TrackLoadRequest) -> Result<()> {
+        match cmd {
+            TrackLoadRequest::Track(id, notify) => {
+                let track = self
+                    .fetch_tracks(HashSet::from([id]))
+                    .await?
                     .into_iter()
-                    .map(Track::try_from)
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .next()
+                    .context("server returned no track for a single-track request")?;
 
-                self.send_response(Msg::ServerReqResponse(ServerReqResponse::LibraryGetTracks(
-                    tracks,
-                )));
+                let track = self.track_cache.write().insert_new(track).clone();
+                if notify {
+                    self.send_response(Msg::Playlist(PLMsg::TrackNotify(track)));
+                } else {
+                    self.send_response(Msg::ForceRedraw);
+                }
+            }
+            TrackLoadRequest::Pinned(ids) => {
+                let (existing, missing) = self.take_cached_or_missing(ids);
+                let fetched = self.fetch_tracks(missing).await?;
+
+                let mut cache = self.track_cache.write();
+                cache.clear_pinned();
+                for track in existing {
+                    let _ = cache.insert_new_pinned(track);
+                }
+                for track in fetched {
+                    let _ = cache.insert_new_pinned(track);
+                }
+                drop(cache);
+
+                self.send_response(Msg::ForceRedraw);
+            }
+            TrackLoadRequest::Uncached(ids, cancel) => {
+                let (mut tracks, missing) = self.take_cached_or_missing(ids);
+                let Some(fetched) = cancel.run_until_cancelled(self.fetch_tracks(missing)).await
+                else {
+                    return Ok(());
+                };
+
+                tracks.extend(fetched?.into_iter().map(Arc::new));
+                self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
             }
         }
 
         Ok(())
+    }
+
+    /// Return cached tracks and the IDs that still need to be fetched.
+    fn take_cached_or_missing(&self, ids: HashSet<TrackId>) -> (Vec<Arc<Track>>, HashSet<TrackId>) {
+        let mut cache = self.track_cache.write();
+        let mut cached = Vec::new();
+        let mut missing = HashSet::new();
+
+        for id in ids {
+            if let Some(track) = cache.try_get_cached(&id) {
+                cached.push(track);
+            } else {
+                missing.insert(id);
+            }
+        }
+
+        (cached, missing)
+    }
+
+    /// Fetch and convert tracks using the server's library endpoint.
+    async fn fetch_tracks(&mut self, ids: HashSet<TrackId>) -> Result<Vec<Track>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        self.library_client
+            .get_tracks(ids)
+            .await?
+            .tracks
+            .into_iter()
+            .map(Track::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into)
     }
 
     /// Handle Playlist requests.

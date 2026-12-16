@@ -4,7 +4,7 @@ use lru::LruCache;
 use parking_lot::RwLock;
 use termusiclib::track::{Track, TrackId};
 
-use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
+use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd, TuiCmdSender};
 
 /// The minimal amount of pinned tracks remaining before the current track in the playlist before fetching more data.
 /// This is always less than [`PINNED_TRACKS_LOAD`].
@@ -23,7 +23,7 @@ pub struct TrackCache {
 
     lru: LruCache<TrackId, Arc<Track>>,
 
-    tx: TrackLoadActorSender,
+    tx: TuiCmdSender,
 }
 
 impl TrackCache {
@@ -33,7 +33,7 @@ impl TrackCache {
     const PINNED_TRACKS_SIZE: NonZeroUsize = NonZeroUsize::new(20).expect("Const number");
 
     /// Create a new Cache for tracks, based on [`TrackId`] being the key, and [`Track`] being the value.
-    pub fn new(tx: TrackLoadActorSender) -> Self {
+    pub fn new(tx: TuiCmdSender) -> Self {
         let pinned = HashMap::with_capacity(Self::PINNED_TRACKS_SIZE.get());
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
 
@@ -41,7 +41,7 @@ impl TrackCache {
     }
 
     /// Create a new Cache which can be shared.
-    pub fn new_shared(tx: TrackLoadActorSender) -> SharedTrackCache {
+    pub fn new_shared(tx: TuiCmdSender) -> SharedTrackCache {
         Arc::new(RwLock::new(Self::new(tx)))
     }
 
@@ -65,7 +65,9 @@ impl TrackCache {
             return Some(val);
         }
 
-        let _ = self.tx.send(TMPTrackLoadMsg::Track(id.clone(), false));
+        let _ = self.tx.send(TuiCmd::Library(LibraryCmd::GetTracks(
+            TrackLoadRequest::Track(id.clone(), false),
+        )));
 
         None
     }
@@ -78,7 +80,9 @@ impl TrackCache {
             return Some(val);
         }
 
-        let _ = self.tx.send(TMPTrackLoadMsg::Track(id.clone(), true));
+        let _ = self.tx.send(TuiCmd::Library(LibraryCmd::GetTracks(
+            TrackLoadRequest::Track(id.clone(), true),
+        )));
 
         None
     }
@@ -140,13 +144,13 @@ mod test {
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use crate::ui::{
-        model::TMPTrackLoadMsg,
         track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN},
+        tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd},
     };
 
     use super::{Track, TrackCache, TrackId};
 
-    fn new_cache() -> (UnboundedReceiver<TMPTrackLoadMsg>, TrackCache) {
+    fn new_cache() -> (UnboundedReceiver<TuiCmd>, TrackCache) {
         let (tx, rx) = unbounded_channel();
         let cache = TrackCache::new(tx);
         (rx, cache)
@@ -173,10 +177,9 @@ mod test {
         assert_eq!(rx.len(), 1);
         assert_eq!(
             rx.blocking_recv(),
-            Some(TMPTrackLoadMsg::Track(
-                TrackId::Track(PathBuf::from("/test")),
-                false
-            ))
+            Some(TuiCmd::Library(LibraryCmd::GetTracks(
+                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")), false)
+            )))
         );
     }
 
@@ -191,10 +194,9 @@ mod test {
         assert_eq!(rx.len(), 1);
         assert_eq!(
             rx.blocking_recv(),
-            Some(TMPTrackLoadMsg::Track(
-                TrackId::Track(PathBuf::from("/test")),
-                true
-            ))
+            Some(TuiCmd::Library(LibraryCmd::GetTracks(
+                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")), true)
+            )))
         );
     }
 
