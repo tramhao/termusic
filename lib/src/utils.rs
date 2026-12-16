@@ -9,6 +9,25 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::config::ServerOverlay;
 
+/// Remove and return up to `quantity` random, unique items from `candidates`.
+///
+/// The selection is performed with swap removals, so candidates are not cloned or
+/// shifted after each selection. If fewer than `quantity` candidates are available,
+/// all remaining candidates are returned. Candidate ordering is not preserved.
+#[must_use]
+pub fn take_random<T>(candidates: &mut Vec<T>, quantity: usize) -> Vec<T> {
+    let quantity = quantity.min(candidates.len());
+    let mut result = Vec::with_capacity(quantity);
+    let mut rng = rand::rng();
+
+    for _ in 0..quantity {
+        let index = rng.random_range(0..candidates.len());
+        result.push(candidates.swap_remove(index));
+    }
+
+    result
+}
+
 // TODO: decide filetype supported by backend instead of in library
 #[must_use]
 pub fn filetype_supported(path: &Path) -> bool {
@@ -320,6 +339,25 @@ mod tests {
 
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn take_random_removes_unique_candidates() {
+        let mut candidates = (0..6).collect::<Vec<_>>();
+        let selected = take_random(&mut candidates, 4);
+
+        assert_eq!(selected.len(), 4);
+        assert_eq!(candidates.len(), 2);
+        assert!(selected.iter().all(|item| !candidates.contains(item)));
+    }
+
+    #[test]
+    fn take_random_caps_quantity_to_available_candidates() {
+        let mut candidates = vec![1, 2, 3];
+        let selected = take_random(&mut candidates, 10);
+
+        assert_eq!(selected.len(), 3);
+        assert_eq!(candidates, [] as [i32; 0]);
+    }
 
     #[test]
     fn test_substr() {
