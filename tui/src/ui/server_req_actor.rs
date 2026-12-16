@@ -6,7 +6,7 @@ use termusiclib::{
     track::{Track, TrackId},
 };
 use tokio::{
-    sync::mpsc::{UnboundedReceiver, UnboundedSender},
+    sync::mpsc::{UnboundedReceiver, UnboundedSender, WeakUnboundedSender},
     task::JoinHandle,
 };
 use tonic::transport::Channel;
@@ -25,6 +25,7 @@ use crate::{
 
 pub type TuiCmdSender = UnboundedSender<TuiCmd>;
 pub type TuiCmdReciever = UnboundedReceiver<TuiCmd>;
+pub type TuiCmdSenderWeak = WeakUnboundedSender<TuiCmd>;
 
 /// Actor that handles all requests to the Server via GRPC.
 ///
