@@ -2,7 +2,10 @@ use std::{collections::HashSet, sync::Arc};
 
 use anyhow::{Context, Result};
 use termusiclib::{
-    player::playlist_helpers::PlaylistRemoveTrackType,
+    player::{
+        playlist_helpers::PlaylistRemoveTrackType,
+        protobuf::library::search_database_request::QueryBy,
+    },
     track::{Track, TrackId},
 };
 use tokio::{
@@ -185,6 +188,30 @@ impl ServerRequestActor {
                 let results = self.library_client.search_genres_database(name).await?;
                 self.send_response(Msg::ServerReqResponse(
                     ServerReqResponse::DatabaseSearchResults(SearchCriteria::Genre, results),
+                ));
+            }
+            LibraryCmd::SearchTracks {
+                criteria,
+                values,
+                action,
+            } => {
+                let mut tracks = Vec::new();
+                let mut unique = HashSet::new();
+                for value in values {
+                    let query = match criteria {
+                        SearchCriteria::Artist => QueryBy::Artist(value),
+                        SearchCriteria::Album => QueryBy::Album(value),
+                        SearchCriteria::Genre => QueryBy::Genre(value),
+                        SearchCriteria::Directory | SearchCriteria::Playlist => continue,
+                    };
+                    for track in self.library_client.search_tracks_database(query).await? {
+                        if unique.insert(track.as_trackid()) {
+                            tracks.push(track);
+                        }
+                    }
+                }
+                self.send_response(Msg::ServerReqResponse(
+                    ServerReqResponse::DatabaseTrackSearchResults(criteria, action, tracks),
                 ));
             }
         }

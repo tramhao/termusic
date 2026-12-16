@@ -6,12 +6,12 @@ use termusiclib::{
         playlist_helpers::ScanPathRequest,
         protobuf::library::{
             GetTrackResponse, RequestedTracks, SearchAlbumDatabaseRequest,
-            SearchArtistDatabaseRequest, SearchGenreDatabaseRequest, library_client::LibraryClient,
-            search_album_database_request, search_artist_database_request,
-            search_genre_database_request,
+            SearchArtistDatabaseRequest, SearchDatabaseRequest, SearchGenreDatabaseRequest,
+            library_client::LibraryClient, search_album_database_request,
+            search_artist_database_request, search_database_request, search_genre_database_request,
         },
     },
-    track::TrackId,
+    track::{Track, TrackId},
 };
 use tonic::{Request, transport::Channel};
 
@@ -82,5 +82,22 @@ impl LibraryConsumer {
         let response = self.client.search_genre_database(request).await?;
 
         Ok(response.into_inner().genres)
+    }
+
+    pub async fn search_tracks_database(
+        &mut self,
+        query_by: search_database_request::QueryBy,
+    ) -> Result<Vec<Track>> {
+        let request = Request::new(SearchDatabaseRequest {
+            query_by: Some(query_by),
+        });
+        let response = self.client.search_tracks_database(request).await?;
+
+        response
+            .into_inner()
+            .tracks
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect()
     }
 }

@@ -893,14 +893,20 @@ impl SearchCriteria {
     }
 }
 
+/// What to do with tracks returned by a database search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseTrackSearchAction {
+    Populate,
+    AddToPlaylist,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ServerReqResponse {
     GetProgress(GetProgressResponse),
     FullPlaylist(PlaylistState),
     DatabaseSearchResults(SearchCriteria, Vec<String>),
+    DatabaseTrackSearchResults(SearchCriteria, DatabaseTrackSearchAction, Vec<Track>),
 }
-
-impl Eq for ServerReqResponse {}
 
 #[cfg(test)]
 mod tests {

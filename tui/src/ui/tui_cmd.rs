@@ -6,6 +6,8 @@ use termusiclib::player::playlist_helpers::{
 };
 use termusiclib::player::protobuf::queue::{SortCriterion, SortDirection};
 use termusiclib::track::TrackId;
+
+use crate::ui::msg::{DatabaseTrackSearchAction, SearchCriteria};
 use tokio_util::sync::CancellationToken;
 
 #[allow(clippy::doc_link_with_quotes)]
@@ -85,4 +87,10 @@ pub enum LibraryCmd {
     SearchAlbums(Option<String>),
     /// Search genre names, or return all names when absent.
     SearchGenres(Option<String>),
+    /// Search tracks for one or more values and route the combined result.
+    SearchTracks {
+        criteria: SearchCriteria,
+        values: Vec<String>,
+        action: DatabaseTrackSearchAction,
+    },
 }
