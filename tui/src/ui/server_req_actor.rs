@@ -168,10 +168,17 @@ impl ServerRequestActor {
     async fn handle_library_gettracks(&mut self, cmd: TrackLoadRequest) -> Result<()> {
         match cmd {
             TrackLoadRequest::Track(id, notify) => {
-                let track = self
-                    .fetch_tracks(HashSet::from([id]))
-                    .await?
+                let ids = HashSet::from([id]);
+
+                // Ask cache again, as this might message might get triggered a bunch on startup for each track draw in playlist
+                // As pinned cache might only happen later.
+                let (existing, missing) = self.take_cached_or_missing(ids);
+
+                let tracks = self.fetch_tracks(missing).await?.into_iter().map(Arc::new);
+
+                let track = existing
                     .into_iter()
+                    .chain(tracks)
                     .next()
                     .context("server returned no track for a single-track request")?;
 
@@ -243,7 +250,6 @@ impl ServerRequestActor {
             .into_iter()
             .map(Track::try_from)
             .collect::<Result<Vec<_>, _>>()
-            .map_err(Into::into)
     }
 
     /// Handle Playlist requests.
