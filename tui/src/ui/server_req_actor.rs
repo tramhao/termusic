@@ -1,14 +1,16 @@
 use anyhow::Result;
-use termusiclib::player::playlist_helpers::PlaylistRemoveTrackType;
+use termusiclib::{player::playlist_helpers::PlaylistRemoveTrackType, track::Track};
 use tokio::{sync::mpsc::UnboundedReceiver, task::JoinHandle};
 use tonic::transport::Channel;
 
 use crate::{
-    clients::{PlayerControlConsumer, QueueControlConsumer, ServerControlConsumer},
+    clients::{
+        LibraryConsumer, PlayerControlConsumer, QueueControlConsumer, ServerControlConsumer,
+    },
     ui::{
         model::TxToMain,
         msg::{Msg, ServerReqResponse},
-        tui_cmd::{PlaylistCmd, TuiCmd},
+        tui_cmd::{LibraryCmd, PlaylistCmd, TuiCmd},
     },
 };
 
@@ -19,6 +21,7 @@ pub struct ServerRequestActor {
     server_client: ServerControlConsumer,
     player_client: PlayerControlConsumer,
     queue_client: QueueControlConsumer,
+    library_client: LibraryConsumer,
 
     rx_cmd: UnboundedReceiver<TuiCmd>,
     tx_main: TxToMain,
@@ -35,12 +38,14 @@ impl ServerRequestActor {
     ) -> JoinHandle<()> {
         let server_client = ServerControlConsumer::new(raw_client.clone());
         let player_client = PlayerControlConsumer::new(raw_client.clone());
-        let queue_client = QueueControlConsumer::new(raw_client);
+        let queue_client = QueueControlConsumer::new(raw_client.clone());
+        let library_client = LibraryConsumer::new(raw_client);
 
         let obj = Self {
             server_client,
             player_client,
             queue_client,
+            library_client,
 
             rx_cmd,
             tx_main,
@@ -118,6 +123,7 @@ impl ServerRequestActor {
                 self.server_client.reload_config().await?;
             }
             TuiCmd::Playlist(playlist_cmd) => self.handle_playlist_cmd(playlist_cmd).await?,
+            TuiCmd::Library(library_cmd) => self.handle_library_cmd(library_cmd).await?,
             TuiCmd::CheckVersion => {
                 let res = self.server_client.info().await?;
 
@@ -134,6 +140,27 @@ impl ServerRequestActor {
             }
             TuiCmd::QuitServer => {
                 let () = self.server_client.quit_server().await?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Handle Library requests.
+    async fn handle_library_cmd(&mut self, cmd: LibraryCmd) -> Result<()> {
+        match cmd {
+            LibraryCmd::GetTracks(track_ids) => {
+                let tracks = self.library_client.get_tracks(track_ids).await?;
+
+                let tracks = tracks
+                    .tracks
+                    .into_iter()
+                    .map(Track::try_from)
+                    .collect::<Result<Vec<_>, _>>()?;
+
+                self.send_response(Msg::ServerReqResponse(ServerReqResponse::LibraryGetTracks(
+                    tracks,
+                )));
             }
         }
 
