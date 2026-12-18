@@ -1,9 +1,13 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use either::Either;
+use lofty::config::ParseOptions;
+use lofty::file::TaggedFileExt;
+use lofty::probe::Probe;
+use lofty::tag::Accessor;
 use termusiclib::config::SharedTuiSettings;
 use termusiclib::config::v2::tui::keys::Keys;
 use termusiclib::new_database::track_ops::TrackRead;
@@ -501,6 +505,39 @@ impl AppComponent<Msg, UserEvent> for DBListSearchTracks {
     }
 }
 
+struct AlbumTrackKey {
+    disc: Option<u32>,
+    track: Option<u32>,
+    path: PathBuf,
+}
+
+impl AlbumTrackKey {
+    fn read(path: PathBuf) -> Self {
+        let options = ParseOptions::new()
+            .read_properties(false)
+            .read_cover_art(false);
+        let file = Probe::open(&path)
+            .ok()
+            .and_then(|probe| probe.options(options).read().ok());
+        let tag = file
+            .as_ref()
+            .and_then(|file| file.primary_tag().or_else(|| file.first_tag()));
+        Self {
+            disc: tag.and_then(Accessor::disk),
+            track: tag.and_then(Accessor::track),
+            path,
+        }
+    }
+
+    fn compare(&self, other: &Self) -> std::cmp::Ordering {
+        // Missing disc numbers imply disc one. Missing track numbers sort last on each disc.
+        let position = |key: &Self| (key.disc.unwrap_or(1), key.track.is_none(), key.track);
+        position(self)
+            .cmp(&position(other))
+            .then_with(|| alphanumeric_sort::compare_path(&self.path, &other.path))
+    }
+}
+
 impl Model {
     /// Build & Apply the `Tracks` Database component table data.
     pub fn database_sync_tracks_results(&mut self) {
@@ -738,17 +775,16 @@ impl Model {
                 track_ops::RowOrdering::IdAsc,
             );
             if let Ok(all_tracks) = all_tracks {
-                result.extend(all_tracks);
+                let mut tracks: Vec<_> = all_tracks
+                    .into_iter()
+                    .map(|track| (AlbumTrackKey::read(track.as_pathbuf()), track))
+                    .collect();
+                tracks.sort_by(|(a, _), (b, _)| a.compare(b));
+                result.extend(tracks.into_iter().map(|(_, track)| track));
             }
         }
 
-        if result.is_empty() {
-            return None;
-        }
-
-        result.sort_by(|a, b| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()));
-
-        Some(result)
+        (!result.is_empty()).then_some(result)
     }
 
     /// Assemble a list of tracks for the [`Genre`](SearchCriteria::Genre) search criteria.
@@ -938,5 +974,61 @@ impl Model {
         self.app.umount(&Id::DatabaseAddConfirmPopup)?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::AlbumTrackKey;
+
+    fn key(path: &str, disc: Option<u32>, track: Option<u32>) -> AlbumTrackKey {
+        AlbumTrackKey {
+            disc,
+            track,
+            path: path.into(),
+        }
+    }
+
+    #[test]
+    fn album_disc_then_numeric_track_override_filenames() {
+        let mut tracks = [
+            key("a.mp3", Some(2), Some(1)),
+            key("b.mp3", None, Some(10)),
+            key("z.mp3", Some(1), Some(2)),
+        ];
+        tracks.sort_by(AlbumTrackKey::compare);
+        assert_eq!(
+            tracks.map(|t| t.path),
+            ["z.mp3", "b.mp3", "a.mp3"].map(PathBuf::from)
+        );
+    }
+
+    #[test]
+    fn album_unnumbered_tracks_follow_numbered_tracks_on_their_disc() {
+        let mut tracks = [
+            AlbumTrackKey::read("missing10.mp3".into()),
+            key("missing2.mp3", Some(1), None),
+            key("z.mp3", None, Some(3)),
+            key("a.mp3", Some(2), Some(1)),
+        ];
+        tracks.sort_by(AlbumTrackKey::compare);
+        assert_eq!(
+            tracks.map(|t| t.path),
+            ["z.mp3", "missing2.mp3", "missing10.mp3", "a.mp3"].map(PathBuf::from)
+        );
+    }
+
+    #[test]
+    fn album_ties_and_untagged_albums_use_natural_path_order() {
+        for (disc, track) in [(Some(1), Some(4)), (None, None)] {
+            let mut tracks = [key("song10.mp3", disc, track), key("song2.mp3", disc, track)];
+            tracks.sort_by(AlbumTrackKey::compare);
+            assert_eq!(
+                tracks.map(|t| t.path),
+                ["song2.mp3", "song10.mp3"].map(PathBuf::from)
+            );
+        }
     }
 }
