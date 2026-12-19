@@ -8,7 +8,7 @@ pub mod episode;
 mod podcast;
 
 use std::fs::File;
-use std::io::Write as _;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -640,9 +640,11 @@ async fn download_file(
     let mut file_path = destination_path;
     file_path.push(format!("{file_name}.{ext}"));
 
-    let Ok(mut dst) = File::create(&file_path) else {
+    let Ok(file) = File::create(&file_path) else {
         return PodcastDLResult::DLFileCreateError(ep_data);
     };
+
+    let mut writer = BufWriter::new(file);
 
     ep_data.file_path = Some(file_path);
 
@@ -650,7 +652,7 @@ async fn download_file(
         return PodcastDLResult::DLFileCreateError(ep_data);
     };
 
-    match std::io::copy(&mut bytes.reader(), &mut dst) {
+    match std::io::copy(&mut bytes.reader(), &mut writer) {
         Ok(_) => PodcastDLResult::DLComplete(ep_data),
         Err(_) => PodcastDLResult::DLFileWriteError(ep_data),
     }
