@@ -1,6 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
+use termusiclib::new_database::{Database, track_ops};
 use termusiclib::podcast::db::Database as DBPod;
 use termusiclib::track::{Track, TrackId};
 use tokio::select;
@@ -30,6 +31,9 @@ pub enum TMPTrackLoadMsg {
     /// Load data from cache, or request from source, but never cache the new data.
     /// Used for example for search.
     LoadUncached(HashSet<TrackId>, CancellationToken),
+
+    /// Look up the durations of local files in the music database.
+    Durations(Vec<PathBuf>),
 }
 
 /// Actor that handles all requests to the Server via GRPC.
@@ -41,6 +45,7 @@ pub struct TrackLoadActor {
 
     cache: SharedTrackCache,
     db_pod: DBPod,
+    db: Database,
 }
 
 impl TrackLoadActor {
@@ -52,6 +57,7 @@ impl TrackLoadActor {
         tx_main: TxToMain,
         cache: SharedTrackCache,
         db_pod: DBPod,
+        db: Database,
         global_cancel: CancellationToken,
     ) -> JoinHandle<()> {
         let obj = Self {
@@ -60,6 +66,7 @@ impl TrackLoadActor {
 
             cache,
             db_pod,
+            db,
         };
 
         tokio::spawn(Self::run(obj, global_cancel))
@@ -102,6 +109,7 @@ impl TrackLoadActor {
                     }
                 }
             }
+            TMPTrackLoadMsg::Durations(paths) => self.load_durations(paths).await?,
         }
 
         Ok(())
@@ -229,5 +237,21 @@ impl TrackLoadActor {
     #[inline]
     fn send_response(&self, msg: Msg) {
         let _ = self.tx_main.send(msg);
+    }
+
+    /// Handle the [`Durations`](TMPTrackLoadMsg::Durations) message.
+    async fn load_durations(&self, paths: Vec<PathBuf>) -> Result<()> {
+        let db = self.db.clone();
+        let durations = tokio::task::spawn_blocking(move || {
+            track_ops::get_durations_for_paths(
+                &db.get_connection(),
+                paths.iter().map(PathBuf::as_path),
+            )
+        })
+        .await??;
+
+        self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
+
+        Ok(())
     }
 }

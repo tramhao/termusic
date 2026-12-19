@@ -1,7 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 use pathdiff::diff_paths;
@@ -27,6 +28,22 @@ pub struct TUIPlaylist {
     last_requested_range: Option<Range<usize>>,
 
     cache_tx: TrackLoadActorSender,
+
+    /// `None` = looked up, but not available.
+    durations: HashMap<PathBuf, Option<Duration>>,
+
+    /// Paths already requested from the loader, to not request twice.
+    pending_durations: HashSet<PathBuf>,
+    total: PlaylistDuration,
+}
+
+/// Summed duration of a playlist.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlaylistDuration {
+    /// Sum of all local tracks with a known duration.
+    pub known: Duration,
+    /// Local tracks whose duration is unknown (not yet loaded, or not in the database).
+    pub unknown: usize,
 }
 
 impl TUIPlaylist {
@@ -37,6 +54,9 @@ impl TUIPlaylist {
             last_requested_range: None,
             loop_mode: LoopMode::default(),
             cache_tx: tx,
+            durations: HashMap::new(),
+            pending_durations: HashSet::new(),
+            total: PlaylistDuration::default(),
         }
     }
 
@@ -60,6 +80,8 @@ impl TUIPlaylist {
         self.tracks.clear();
         self.current_track_idx.take();
         self.last_requested_range.take();
+        self.pending_durations.clear();
+        self.recompute_total();
     }
 
     /// Set a specific [`LoopMode`].
@@ -114,6 +136,7 @@ impl TUIPlaylist {
         }
 
         self.tracks.remove(index);
+        self.recompute_total();
 
         // Update the current playing track index.
         // TODO: maybe this can be improved somehow? Maybe by providing the current track idx in each message?
@@ -166,6 +189,7 @@ impl TUIPlaylist {
                 self.tracks.push(id);
             }
 
+            self.recompute_total();
             self.check_enough_cached();
             return Ok(());
         }
@@ -213,6 +237,8 @@ impl TUIPlaylist {
     /// Completely overwrite the tracks in this playlist.
     pub fn set_tracks(&mut self, tracks: Vec<TrackId>) {
         self.tracks = tracks;
+        self.recompute_total();
+
         // remove the current index, as it is unknown if the data is the same
         self.current_track_idx.take();
         self.last_requested_range.take();
@@ -336,6 +362,49 @@ impl TUIPlaylist {
     /// This function is meant to be temorary until the track loader is integrated via protobuf.
     pub fn request_data(&self, msg: TMPTrackLoadMsg) -> Result<(), SendError<TMPTrackLoadMsg>> {
         self.cache_tx.send(msg)
+    }
+
+    #[must_use]
+    pub fn total_duration(&self) -> PlaylistDuration {
+        self.total
+    }
+
+    /// Recalculate [`Self::total`] from the known durations. No IO, only hash lookups.
+    ///
+    /// Radio and podcast entries are ignored.
+    fn recompute_total(&mut self) {
+        let mut total = PlaylistDuration::default();
+        for id in &self.tracks {
+            let TrackId::Track(path) = id else { continue };
+            match self.durations.get(path) {
+                Some(Some(dur)) => total.known += *dur,
+                _ => total.unknown += 1,
+            }
+        }
+        self.total = total;
+    }
+
+    /// Get (deduplicated) local paths for which a lookup was never requested, and mark them as pending.
+    pub fn take_paths_missing_duration(&mut self) -> Vec<PathBuf> {
+        let mut missing = Vec::new();
+        for id in &self.tracks {
+            if let TrackId::Track(path) = id
+                && !self.durations.contains_key(path)
+                && self.pending_durations.insert(path.clone())
+            {
+                missing.push(path.clone());
+            }
+        }
+        missing
+    }
+
+    /// Apply looked-up durations and refresh the total.
+    pub fn apply_durations(&mut self, durations: HashMap<PathBuf, Option<Duration>>) {
+        for (path, dur) in durations {
+            self.pending_durations.remove(&path);
+            self.durations.insert(path, dur);
+        }
+        self.recompute_total();
     }
 }
 

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     ffi::OsString,
     path::{Path, PathBuf},
     time::Duration,
@@ -711,6 +712,48 @@ pub fn delete_tracks_artists_mapping_for(
     Ok(affected)
 }
 
+/// Get the durations for the given `paths`.
+///
+/// Every requested path is present in the result: `None` if the track is not in the
+/// database or has no duration.
+pub fn get_durations_for_paths<'a>(
+    conn: &Connection,
+    paths: impl IntoIterator<Item = &'a Path>,
+) -> Result<HashMap<PathBuf, Option<Duration>>> {
+    let mut stmt = conn.prepare_cached(indoc! {"
+        SELECT duration FROM tracks
+        WHERE file_dir=:file_dir AND file_stem=:file_stem AND file_ext=:file_ext;
+    "})?;
+
+    let mut result = HashMap::new();
+
+    for path in paths {
+        let duration = match path_to_db_comp(path) {
+            Ok((file_dir, file_stem, file_ext)) => {
+                let row: Option<Option<Integer>> = stmt
+                    .query_row(
+                        named_params! {
+                            ":file_dir": file_dir.to_string_lossy(),
+                            ":file_stem": file_stem.to_string_lossy(),
+                            ":file_ext": file_ext.to_string_lossy(),
+                        },
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+
+                row.flatten()
+                    .map(|v| Duration::from_secs(u64::try_from(v.max(0)).unwrap_or_default()))
+            }
+            // not representable in the database (relative path, etc)
+            Err(_) => None,
+        };
+
+        result.insert(path.to_path_buf(), duration);
+    }
+
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -731,16 +774,14 @@ mod tests {
             track_ops::{
                 AlbumRead, ArtistRead, RowOrdering, TrackRead, all_distinct_directories,
                 all_distinct_genres, count_all_track_artist_mapping,
-                delete_tracks_artists_mapping_for, get_all_tracks, get_last_position,
-                get_track_from_path, get_tracks_from_album, get_tracks_from_artist,
-                get_tracks_from_directory, get_tracks_from_genre, get_tracks_from_genre_like,
-                set_last_position, track_exists,
+                delete_tracks_artists_mapping_for, get_all_artists_for_track, get_all_tracks,
+                get_durations_for_paths, get_last_position, get_track_from_path,
+                get_tracks_from_album, get_tracks_from_artist, get_tracks_from_directory,
+                get_tracks_from_genre, get_tracks_from_genre_like, set_last_position, track_exists,
             },
         },
         track::TrackMetadata,
     };
-
-    use super::get_all_artists_for_track;
 
     #[test]
     fn artists_for_track() {
@@ -1538,5 +1579,28 @@ mod tests {
         let mapping_counts = count_all_track_artist_mapping(&db.get_connection()).unwrap();
 
         assert_eq!(mapping_counts, 0);
+    }
+
+    #[test]
+    fn durations_for_paths() {
+        let db = gen_database();
+        let metadata = TrackMetadata {
+            title: Some("FileA1".to_string()),
+            duration: Some(Duration::from_secs(10)),
+            ..Default::default()
+        };
+        let path = test_path(Path::new("/somewhere/fileA1.ext"));
+        TrackInsertable::try_from_track(&path, &metadata)
+            .unwrap()
+            .try_insert_or_update(&db.get_connection())
+            .unwrap();
+        let missing = test_path(Path::new("/somewhere/else.ext"));
+
+        let res =
+            get_durations_for_paths(&db.get_connection(), [path.as_path(), missing.as_path()])
+                .unwrap();
+
+        assert_eq!(res[&path], Some(Duration::from_secs(10)));
+        assert_eq!(res[&missing], None);
     }
 }

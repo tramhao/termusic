@@ -498,6 +498,7 @@ impl Model {
             tx_to_main.clone(),
             track_cache.clone(),
             db_podcast.clone(),
+            db.clone(),
             // we just use the taskpool we have as a global cancel
             taskpool.get_cancel_token(),
         );
