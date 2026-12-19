@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -49,7 +50,7 @@ use crate::ui::components::playlist::playlist_mock::{
 };
 use crate::ui::components::popups::general_search::{build_table, update_search};
 use crate::ui::ids::Id;
-use crate::ui::model::{SharedPlaylist, TUIPlaylist, TermusicLayout, UserEvent};
+use crate::ui::model::{SharedPlaylist, TMPTrackLoadMsg, TUIPlaylist, TermusicLayout, UserEvent};
 use crate::ui::msg::{GSMsg, Msg, PLMsg, SearchCriteria, SortPopupMsg};
 use crate::ui::track_cache::{SharedTrackCache, TrackCache};
 use crate::ui::tui_cmd::{PlaylistCmd, TuiCmd};
@@ -807,7 +808,9 @@ impl Model {
     }
 
     /// Update the `Playlist` Component title and force a re-draw due to updates to the [`TUIPlaylist`].
+    /// Update the `Playlist` Component title and request missing durations.
     pub fn playlist_sync(&mut self) {
+        self.playlist_request_durations();
         self.playlist_update_title();
     }
 
@@ -900,9 +903,9 @@ impl Model {
 
     pub fn playlist_update_title(&mut self) {
         let playlist = self.playback.playlist.read();
-        // TODO: this is expensive, this should be cached somewhere
-        // let duration = playlist.tracks().iter().filter_map(Track::duration).sum();
-        let duration = Duration::ZERO;
+        let duration = playlist.total_duration();
+        // "~" as indicator that some local tracks have no known duration
+        let approx = if duration.unknown > 0 { "~" } else { "" };
         let display = self
             .config_tui
             .read()
@@ -913,9 +916,9 @@ impl Model {
             .effective_loop_mode_display();
         let loop_mode = self.config_server.read().settings.player.loop_mode;
         let title = format!(
-            "\u{2500} Playlist \u{2500}\u{2500}\u{2524} Total {} tracks | {} | Mode: {} \u{251c}\u{2500}",
+            "\u{2500} Playlist \u{2500}\u{2500}\u{2524} Total {} tracks | {approx}{} | Mode: {} \u{251c}\u{2500}",
             playlist.len(),
-            DurationFmtShort(duration),
+            DurationFmtShort(duration.known),
             display.display(loop_mode),
         );
         drop(playlist);
@@ -1053,5 +1056,25 @@ impl Model {
         }
 
         Ok(())
+    }
+
+    /// Ask the track loader for durations of local tracks that are not known yet.
+    fn playlist_request_durations(&mut self) {
+        let mut playlist = self.playback.playlist.write();
+        let missing = playlist.take_paths_missing_duration();
+        if missing.is_empty() {
+            return;
+        }
+
+        if let Err(err) = playlist.request_data(TMPTrackLoadMsg::Durations(missing)) {
+            error!("Failed to request track durations: {err}");
+        }
+    }
+
+    /// Handle when the durations were looked up
+    pub fn handle_playlist_durations(&mut self, durations: HashMap<PathBuf, Option<Duration>>) {
+        self.playback.playlist.write().apply_durations(durations);
+        self.playlist_update_title();
+        self.force_redraw();
     }
 }
