@@ -26,6 +26,9 @@ pub mod protobuf {
 
 use crate::{config::v2::server::LoopMode, player::protobuf::common::Empty};
 
+/// Alias for [`std::time::Duration`] to make it clear what duration type it is, without long module paths.
+pub type StdDuration = std::time::Duration;
+
 impl protobuf::queue::SortDirection {
     /// Swap between `Asc` and `Desc`.
     #[must_use]
@@ -38,14 +41,14 @@ impl protobuf::queue::SortDirection {
 }
 
 // implement transform function for easy use
-impl From<protobuf::common::Duration> for std::time::Duration {
+impl From<protobuf::common::Duration> for StdDuration {
     fn from(value: protobuf::common::Duration) -> Self {
-        std::time::Duration::new(value.secs, value.nanos)
+        StdDuration::new(value.secs, value.nanos)
     }
 }
 
-impl From<std::time::Duration> for protobuf::common::Duration {
-    fn from(value: std::time::Duration) -> Self {
+impl From<StdDuration> for protobuf::common::Duration {
+    fn from(value: StdDuration) -> Self {
         Self {
             secs: value.as_secs(),
             nanos: value.subsec_nanos(),
@@ -229,7 +232,7 @@ impl TryFrom<protobuf::player::SeekRequest> for SeekReq {
 }
 
 /// The primitive in which time (current position / total duration) will be stored as
-pub type PlayerTimeUnit = std::time::Duration;
+pub type PlayerTimeUnit = StdDuration;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum RunningStatus {
@@ -603,7 +606,10 @@ pub mod playlist_helpers {
 
     use anyhow::{Context, anyhow};
 
-    use crate::{config::v2::server::LoopMode, player::protobuf::common::Empty};
+    use crate::{
+        config::v2::server::LoopMode,
+        player::{StdDuration, protobuf::common::Empty},
+    };
 
     use super::{protobuf, unwrap_msg};
 
@@ -878,7 +884,7 @@ pub mod playlist_helpers {
             let timestamp = |seconds: Option<u64>| {
                 seconds
                     .and_then(|seconds| {
-                        SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(seconds))
+                        SystemTime::UNIX_EPOCH.checked_add(StdDuration::from_secs(seconds))
                     })
                     .map(Into::into)
             };
@@ -909,7 +915,7 @@ pub mod playlist_helpers {
 
             let timestamp = |seconds: Option<u64>| {
                 seconds.and_then(|seconds| {
-                    SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(seconds))
+                    SystemTime::UNIX_EPOCH.checked_add(StdDuration::from_secs(seconds))
                 })
             };
 
