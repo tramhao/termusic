@@ -584,6 +584,7 @@ impl Model {
     ///
     /// See [`Model::playlist_add_episode`] for podcast episode adding
     pub fn playlist_add(&mut self, path: &Path) {
+        // TODO: the TUI should not check that; the server should
         if !path.exists() {
             return;
         }
