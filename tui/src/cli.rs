@@ -73,6 +73,8 @@ pub enum Action {
     /// Playlist management commands.
     #[command(subcommand)]
     Playlist(PlaylistAction),
+
+    // Player control commands.
     /// Skip to next track
     #[command(aliases = &["n"])]
     Next,
@@ -105,6 +107,9 @@ pub enum Action {
     SeekBackward,
     /// Quit the server
     Quit,
+    /// Show current Player information.
+    #[command(aliases = &["status"])]
+    Info,
 }
 
 /// Podcast management subcommands.
