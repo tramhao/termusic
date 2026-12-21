@@ -10,6 +10,7 @@ use termusiclib::{
         playlist_helpers::PlaylistRemoveTrackType,
         protobuf::library::search_database_request::QueryBy,
     },
+    taskpool::TaskPool,
     track::{Track, TrackId},
 };
 use tokio::{
@@ -40,6 +41,8 @@ const DURATIONS_CHUNK_SIZE: usize = 200;
 const MAX_BATCH_SIZE: usize = 100;
 /// The max number of non-consecutive commands to process before yielding.
 const MAX_NON_CONSECUTIVE: usize = 10;
+/// The max number of parallel tasks to be requested from the server.
+const TASKPOOL_SIZE: usize = 4;
 
 /// Actor that handles all requests to the Server via GRPC.
 ///
@@ -57,6 +60,8 @@ pub struct ServerRequestActor {
     /// Cached commands that were skipped for batch processing.
     /// The commands are FIFO. The newested is pushed at the back, and the oldest is popped from the front.
     cmds: VecDeque<TuiCmd>,
+    /// Taskpool for parallel requests.
+    taskpool: TaskPool,
 }
 
 impl ServerRequestActor {
@@ -85,6 +90,7 @@ impl ServerRequestActor {
             track_cache,
 
             cmds: VecDeque::with_capacity(MAX_NON_CONSECUTIVE),
+            taskpool: TaskPool::new(TASKPOOL_SIZE),
         };
 
         tokio::spawn(Self::run(obj))
@@ -317,7 +323,7 @@ impl ServerRequestActor {
     }
 
     /// Handle and batch [`TrackLoadRequest::Track`].
-    async fn handle_library_single_track(&mut self, id: TrackId) -> Result<()> {
+    fn handle_library_single_track(&mut self, id: TrackId) {
         let mut ids = HashSet::from([id]);
 
         // Try to batch together multiple Track load requests to reduce the number of gRPC calls.
@@ -342,44 +348,54 @@ impl ServerRequestActor {
         // playlist component, as pinned track cache might only happen later.
         let (existing, missing) = self.take_cached_or_missing(ids);
 
-        let response = match self.fetch_tracks(missing.clone()).await {
-            Ok(v) => v,
-            Err(err) => {
-                let mut track_cache = self.track_cache.write();
+        let mut library_client = self.library_client.clone();
+        let track_cache = self.track_cache.clone();
+        let tx_main = self.tx_main.clone();
 
-                for track in missing {
-                    track_cache.mark_failed(&track);
+        self.taskpool.execute(async move {
+            let response = match Self::fetch_tracks(&mut library_client, missing.clone()).await {
+                Ok(v) => v,
+                Err(err) => {
+                    let mut track_cache = track_cache.write();
+
+                    for track in missing {
+                        track_cache.mark_failed(&track);
+                    }
+
+                    Self::single_track_process_iter(
+                        existing.into_iter(),
+                        &mut track_cache,
+                        &tx_main,
+                    );
+                    error!("Error loading tracks from server: {err:#}");
+                    return;
                 }
+            };
 
-                self.single_track_process_iter(existing.into_iter(), &mut track_cache);
+            let tracks = response.into_iter().map(Arc::new);
+            let mut track_cache = track_cache.write();
+            let mut unresolved = missing;
+            let mut count = 0;
+            let iter = existing.into_iter().chain(tracks).inspect(|track| {
+                unresolved.remove(&track.as_trackid());
+                count += 1;
+            });
 
-                return Err(err);
+            Self::single_track_process_iter(iter, &mut track_cache, &tx_main);
+
+            for track in unresolved {
+                track_cache.mark_failed(&track);
             }
-        };
 
-        let tracks = response.into_iter().map(Arc::new);
-
-        let mut track_cache = self.track_cache.write();
-
-        let mut unresolved = missing;
-        let iter = existing.into_iter().chain(tracks).inspect(|v| {
-            unresolved.remove(&v.as_trackid());
+            debug!("Finished loading tracks, processed {count} tracks");
         });
-
-        self.single_track_process_iter(iter, &mut track_cache);
-
-        for track in unresolved {
-            track_cache.mark_failed(&track);
-        }
-
-        Ok(())
     }
 
     /// Insert into cache and send the appropriate notifications.
     fn single_track_process_iter(
-        &self,
         iter: impl Iterator<Item = Arc<Track>>,
         track_cache: &mut TrackCache,
+        tx_main: &TxToMain,
     ) {
         let mut send_redraw = false;
 
@@ -387,7 +403,7 @@ impl ServerRequestActor {
             let (track, in_flight) = track_cache.insert_new(track);
 
             if in_flight.is_some_and(|v| v.notify) {
-                self.send_response(Msg::Playlist(PLMsg::TrackNotify(track.clone())));
+                let _ = tx_main.send(Msg::Playlist(PLMsg::TrackNotify(track.clone())));
             } else {
                 send_redraw = true;
             }
@@ -395,7 +411,7 @@ impl ServerRequestActor {
 
         // Send a single message instead of one per track.
         if send_redraw {
-            self.send_response(Msg::ForceRedraw);
+            let _ = tx_main.send(Msg::ForceRedraw);
         }
     }
 
@@ -403,11 +419,11 @@ impl ServerRequestActor {
     async fn handle_library_gettracks(&mut self, cmd: TrackLoadRequest) -> Result<()> {
         match cmd {
             TrackLoadRequest::Track(id) => {
-                return self.handle_library_single_track(id).await;
+                self.handle_library_single_track(id);
             }
             TrackLoadRequest::Pinned(ids) => {
                 let (existing, missing) = self.take_cached_or_missing(ids);
-                let fetched = self.fetch_tracks(missing).await?;
+                let fetched = Self::fetch_tracks(&mut self.library_client, missing).await?;
 
                 let mut cache = self.track_cache.write();
                 cache.clear_pinned();
@@ -423,7 +439,9 @@ impl ServerRequestActor {
             }
             TrackLoadRequest::Uncached(ids, cancel) => {
                 let (mut tracks, missing) = self.take_cached_or_missing(ids);
-                let Some(fetched) = cancel.run_until_cancelled(self.fetch_tracks(missing)).await
+                let Some(fetched) = cancel
+                    .run_until_cancelled(Self::fetch_tracks(&mut self.library_client, missing))
+                    .await
                 else {
                     return Ok(());
                 };
@@ -432,7 +450,7 @@ impl ServerRequestActor {
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
             }
             TrackLoadRequest::Durations(ids) => {
-                return self.handle_library_durations(ids).await;
+                self.handle_library_durations(ids);
             }
         }
 
@@ -440,7 +458,7 @@ impl ServerRequestActor {
     }
 
     /// Handle and batch [`TrackLoadRequest::Durations`].
-    async fn handle_library_durations(&mut self, ids: HashSet<TrackId>) -> Result<()> {
+    fn handle_library_durations(&mut self, ids: HashSet<TrackId>) {
         let total = ids.len();
         let (cached, missing) = self.take_cached_or_missing(ids);
         debug!(
@@ -460,32 +478,44 @@ impl ServerRequestActor {
         }
 
         let missing: Vec<TrackId> = missing.into_iter().collect();
-        for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
-            let start = std::time::Instant::now();
-
-            // every requested id gets an answer, so none stays "pending" forever
-            let mut durations: HashMap<TrackId, Option<Duration>> =
-                chunk.iter().cloned().map(|id| (id, None)).collect();
-
-            match self.fetch_tracks(chunk.iter().cloned().collect()).await {
-                Ok(tracks) => {
-                    for track in tracks {
-                        durations.insert(track.as_trackid(), track.duration());
-                    }
-                }
-                Err(err) => warn!("Failed to load track durations: {err:#}"),
-            }
-
-            debug!(
-                "Fetched durations for chunk of {} tracks in {:?}",
-                chunk.len(),
-                start.elapsed()
-            );
-
-            self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
+        if missing.is_empty() {
+            return;
         }
 
-        Ok(())
+        let mut library_client = self.library_client.clone();
+        let tx_main = self.tx_main.clone();
+
+        // Execute all chunks on one task, as having a task for each chunk could block other tasks from running.
+        // Also, at least currently, running multiple chunks in parallel is actually slower than sequential
+        // execution due to the server loading from disk instead of from database.
+        // TODO: determine validity of comment when server loads from database
+        self.taskpool.execute(async move {
+            for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
+                let start = std::time::Instant::now();
+
+                // Every requested id gets an answer, so none stays "pending" forever.
+                let mut durations: HashMap<TrackId, Option<Duration>> =
+                    chunk.iter().cloned().map(|id| (id, None)).collect();
+
+                match Self::fetch_tracks(&mut library_client, chunk.iter().cloned().collect()).await
+                {
+                    Ok(tracks) => {
+                        for track in tracks {
+                            durations.insert(track.as_trackid(), track.duration());
+                        }
+                    }
+                    Err(err) => warn!("Failed to load track durations: {err:#}"),
+                }
+
+                debug!(
+                    "Fetched durations for chunk of {} tracks in {:?}",
+                    chunk.len(),
+                    start.elapsed()
+                );
+
+                let _ = tx_main.send(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
+            }
+        });
     }
 
     /// Return cached tracks and the IDs that still need to be fetched.
@@ -506,12 +536,15 @@ impl ServerRequestActor {
     }
 
     /// Fetch and convert tracks using the server's library endpoint.
-    async fn fetch_tracks(&mut self, ids: HashSet<TrackId>) -> Result<Vec<Track>> {
+    async fn fetch_tracks(
+        library_client: &mut LibraryConsumer,
+        ids: HashSet<TrackId>,
+    ) -> Result<Vec<Track>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
 
-        self.library_client
+        library_client
             .get_tracks(ids)
             .await?
             .tracks
