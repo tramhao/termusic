@@ -32,6 +32,8 @@ tokio-stream.workspace = true
 tokio-util.workspace = true
 tonic.workspace = true
 clap.workspace = true
+walkdir.workspace = true
+shellexpand.workspace = true
 
 
 # archive is named "termusic-v..." not "termusic-server-v..."

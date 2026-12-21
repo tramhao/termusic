@@ -3,8 +3,12 @@ use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 use lru::LruCache;
 use parking_lot::RwLock;
 use termusiclib::track::{Track, TrackId};
+use tokio::sync::mpsc::error::SendError;
 
-use crate::ui::model::{TMPTrackLoadMsg, TrackLoadActorSender};
+use crate::ui::{
+    server_req_actor::TuiCmdSenderWeak,
+    tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd},
+};
 
 /// The minimal amount of pinned tracks remaining before the current track in the playlist before fetching more data.
 /// This is always less than [`PINNED_TRACKS_LOAD`].
@@ -23,7 +27,9 @@ pub struct TrackCache {
 
     lru: LruCache<TrackId, Arc<Track>>,
 
-    tx: TrackLoadActorSender,
+    /// Sender for commands to load tracks from the server.
+    /// This needs to be weak, as otherwise there is a circular reference and will keep the TUI from exiting.
+    tx: TuiCmdSenderWeak,
 }
 
 impl TrackCache {
@@ -33,7 +39,7 @@ impl TrackCache {
     const PINNED_TRACKS_SIZE: NonZeroUsize = NonZeroUsize::new(20).expect("Const number");
 
     /// Create a new Cache for tracks, based on [`TrackId`] being the key, and [`Track`] being the value.
-    pub fn new(tx: TrackLoadActorSender) -> Self {
+    pub fn new(tx: TuiCmdSenderWeak) -> Self {
         let pinned = HashMap::with_capacity(Self::PINNED_TRACKS_SIZE.get());
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
 
@@ -41,7 +47,7 @@ impl TrackCache {
     }
 
     /// Create a new Cache which can be shared.
-    pub fn new_shared(tx: TrackLoadActorSender) -> SharedTrackCache {
+    pub fn new_shared(tx: TuiCmdSenderWeak) -> SharedTrackCache {
         Arc::new(RwLock::new(Self::new(tx)))
     }
 
@@ -57,6 +63,17 @@ impl TrackCache {
         self.lru.cap()
     }
 
+    /// Try to send a command to the server.
+    ///
+    /// Returns [`Err`] if the server command channel has been dropped.
+    fn try_send(&self, cmd: TuiCmd) -> Result<(), SendError<TuiCmd>> {
+        if let Some(tx) = self.tx.upgrade() {
+            tx.send(cmd)
+        } else {
+            Err(SendError(cmd))
+        }
+    }
+
     /// Try to get a cached track for the given [`TrackId`].
     /// If none exists, [`None`] is returned, and the actor will fetch it in the background.
     /// Once fetched, a [`Msg::ForceRedraw`](crate::ui::msg::Msg::ForceRedraw) will be send.
@@ -65,7 +82,9 @@ impl TrackCache {
             return Some(val);
         }
 
-        let _ = self.tx.send(TMPTrackLoadMsg::Track(id.clone(), false));
+        let _ = self.try_send(TuiCmd::Library(LibraryCmd::GetTracks(
+            TrackLoadRequest::Track(id.clone(), false),
+        )));
 
         None
     }
@@ -78,7 +97,9 @@ impl TrackCache {
             return Some(val);
         }
 
-        let _ = self.tx.send(TMPTrackLoadMsg::Track(id.clone(), true));
+        let _ = self.try_send(TuiCmd::Library(LibraryCmd::GetTracks(
+            TrackLoadRequest::Track(id.clone(), true),
+        )));
 
         None
     }
@@ -137,19 +158,20 @@ mod test {
     use std::{path::PathBuf, sync::Arc};
 
     use pretty_assertions::assert_eq;
-    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+    use tokio::sync::mpsc::unbounded_channel;
 
     use crate::ui::{
-        model::TMPTrackLoadMsg,
+        server_req_actor::{TuiCmdReciever, TuiCmdSender},
         track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN},
+        tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd},
     };
 
     use super::{Track, TrackCache, TrackId};
 
-    fn new_cache() -> (UnboundedReceiver<TMPTrackLoadMsg>, TrackCache) {
+    fn new_cache() -> (TuiCmdReciever, TrackCache, TuiCmdSender) {
         let (tx, rx) = unbounded_channel();
-        let cache = TrackCache::new(tx);
-        (rx, cache)
+        let cache = TrackCache::new(tx.downgrade());
+        (rx, cache, tx)
     }
 
     fn ensured_track(url: &str) -> Track {
@@ -164,7 +186,7 @@ mod test {
 
     #[test]
     fn should_send_message_to_fetch_tracks_normal_notify() {
-        let (mut rx, mut cache) = new_cache();
+        let (mut rx, mut cache, _tx) = new_cache();
 
         assert_eq!(
             cache.try_get_track(&TrackId::Track(PathBuf::from("/test"))),
@@ -173,16 +195,15 @@ mod test {
         assert_eq!(rx.len(), 1);
         assert_eq!(
             rx.blocking_recv(),
-            Some(TMPTrackLoadMsg::Track(
-                TrackId::Track(PathBuf::from("/test")),
-                false
-            ))
+            Some(TuiCmd::Library(LibraryCmd::GetTracks(
+                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")), false)
+            )))
         );
     }
 
     #[test]
     fn should_send_message_to_fetch_tracks_with_special_notify() {
-        let (mut rx, mut cache) = new_cache();
+        let (mut rx, mut cache, _tx) = new_cache();
 
         assert_eq!(
             cache.try_get_track_notify(&TrackId::Track(PathBuf::from("/test"))),
@@ -191,16 +212,15 @@ mod test {
         assert_eq!(rx.len(), 1);
         assert_eq!(
             rx.blocking_recv(),
-            Some(TMPTrackLoadMsg::Track(
-                TrackId::Track(PathBuf::from("/test")),
-                true
-            ))
+            Some(TuiCmd::Library(LibraryCmd::GetTracks(
+                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")), true)
+            )))
         );
     }
 
     #[test]
     fn should_get_from_cache() {
-        let (rx, mut cache) = new_cache();
+        let (rx, mut cache, _tx) = new_cache();
 
         let url1 = "https://example.com";
 
@@ -231,7 +251,7 @@ mod test {
 
     #[test]
     fn should_properly_unset() {
-        let (rx, mut cache) = new_cache();
+        let (rx, mut cache, _tx) = new_cache();
 
         let url1 = "https://example.com";
 

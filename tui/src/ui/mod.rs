@@ -44,7 +44,12 @@ impl UI {
         let mut model = Model::new(config, cmd_tx, stream_updates.boxed());
         model.init();
 
-        let jh = ServerRequestActor::start_actor(raw_client, cmd_rx, model.tx_to_main.clone());
+        let jh = ServerRequestActor::start_actor(
+            raw_client,
+            cmd_rx,
+            model.tx_to_main.clone(),
+            model.playback.get_cache(),
+        );
 
         Ok(Self {
             model,

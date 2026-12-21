@@ -34,7 +34,6 @@ log.workspace = true
 flexi_logger.workspace = true
 colored.workspace = true
 lofty.workspace = true
-rand.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 shellexpand.workspace = true

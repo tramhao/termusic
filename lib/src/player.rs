@@ -16,12 +16,18 @@ pub mod protobuf {
     pub mod stream {
         tonic::include_proto!("termusic.stream");
     }
+    pub mod library {
+        tonic::include_proto!("termusic.library");
+    }
     pub mod common {
         tonic::include_proto!("termusic.common");
     }
 }
 
 use crate::{config::v2::server::LoopMode, player::protobuf::common::Empty};
+
+/// Alias for [`std::time::Duration`] to make it clear what duration type it is, without long module paths.
+pub type StdDuration = std::time::Duration;
 
 impl protobuf::queue::SortDirection {
     /// Swap between `Asc` and `Desc`.
@@ -35,14 +41,14 @@ impl protobuf::queue::SortDirection {
 }
 
 // implement transform function for easy use
-impl From<protobuf::common::Duration> for std::time::Duration {
+impl From<protobuf::common::Duration> for StdDuration {
     fn from(value: protobuf::common::Duration) -> Self {
-        std::time::Duration::new(value.secs, value.nanos)
+        StdDuration::new(value.secs, value.nanos)
     }
 }
 
-impl From<std::time::Duration> for protobuf::common::Duration {
-    fn from(value: std::time::Duration) -> Self {
+impl From<StdDuration> for protobuf::common::Duration {
+    fn from(value: StdDuration) -> Self {
         Self {
             secs: value.as_secs(),
             nanos: value.subsec_nanos(),
@@ -226,7 +232,7 @@ impl TryFrom<protobuf::player::SeekRequest> for SeekReq {
 }
 
 /// The primitive in which time (current position / total duration) will be stored as
-pub type PlayerTimeUnit = std::time::Duration;
+pub type PlayerTimeUnit = StdDuration;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum RunningStatus {
@@ -596,9 +602,14 @@ pub fn clamp_i16(val: i32) -> i16 {
 }
 
 pub mod playlist_helpers {
+    use std::{path::PathBuf, time::SystemTime};
+
     use anyhow::{Context, anyhow};
 
-    use crate::{config::v2::server::LoopMode, player::protobuf::common::Empty};
+    use crate::{
+        config::v2::server::LoopMode,
+        player::{StdDuration, protobuf::common::Empty},
+    };
 
     use super::{protobuf, unwrap_msg};
 
@@ -862,6 +873,206 @@ pub mod playlist_helpers {
                 id: unwrap_msg(value.id, "PlaylistPlaySpecificRequest.id").and_then(|v| {
                     PlaylistTrackSource::try_from(v).context("PlaylistPlaySpecificRequest.id")
                 })?,
+            })
+        }
+    }
+
+    impl From<crate::new_database::track_ops::TrackRead> for protobuf::library::Track {
+        fn from(value: crate::new_database::track_ops::TrackRead) -> Self {
+            use protobuf::library::track::Type;
+
+            let timestamp = |seconds: Option<u64>| {
+                seconds
+                    .and_then(|seconds| {
+                        SystemTime::UNIX_EPOCH.checked_add(StdDuration::from_secs(seconds))
+                    })
+                    .map(Into::into)
+            };
+
+            Self {
+                r#type: Some(Type::Music(protobuf::library::TrackMusic {
+                    path: value.as_pathbuf().to_string_lossy().into_owned(),
+                    album: value.album.map_or_else(String::new, |album| album.title),
+                    genre: value.genre.unwrap_or_default(),
+                    added_at: timestamp(value.added_at),
+                    last_played_at: timestamp(value.last_played_at),
+                })),
+                title: value.title.unwrap_or_default(),
+                duration: value.duration.map(Into::into),
+                artist_display: value.artist_display.unwrap_or_default(),
+                artist_list: value
+                    .artists
+                    .into_iter()
+                    .map(|artist| artist.name)
+                    .collect(),
+            }
+        }
+    }
+
+    impl From<crate::new_database::track_ops::TrackRead> for crate::track::Track {
+        fn from(value: crate::new_database::track_ops::TrackRead) -> Self {
+            use crate::track::{MediaTypes, TrackData};
+
+            let timestamp = |seconds: Option<u64>| {
+                seconds.and_then(|seconds| {
+                    SystemTime::UNIX_EPOCH.checked_add(StdDuration::from_secs(seconds))
+                })
+            };
+
+            Self {
+                inner: MediaTypes::Track(TrackData {
+                    path: value.as_pathbuf(),
+                    album: value.album.map(|album| album.title),
+                    genre: value.genre,
+                    added_at: timestamp(value.added_at),
+                    last_played_at: timestamp(value.last_played_at),
+                    file_type: None,
+                }),
+                duration: value.duration,
+                title: value.title,
+                artist_display: value.artist_display,
+                artist_list: Some(
+                    value
+                        .artists
+                        .into_iter()
+                        .map(|artist| artist.name)
+                        .collect(),
+                ),
+            }
+        }
+    }
+
+    impl From<crate::track::Track> for protobuf::library::Track {
+        fn from(value: crate::track::Track) -> Self {
+            use crate::track::MediaTypes;
+            use protobuf::library::track::Type;
+
+            let r#type = match value.inner() {
+                MediaTypes::Track(track) => Type::Music(protobuf::library::TrackMusic {
+                    path: track.path().to_string_lossy().into_owned(),
+                    album: track.album().unwrap_or_default().to_owned(),
+                    genre: track.genre().unwrap_or_default().to_owned(),
+                    added_at: track.added_at().map(Into::into),
+                    last_played_at: track.last_played_at().map(Into::into),
+                }),
+                MediaTypes::Podcast(track) => Type::Podcast(protobuf::library::TrackPodcast {
+                    ep_url: track.url().to_owned(),
+                    description: track.description().unwrap_or_default().to_owned(),
+                    downloaded: track.downloaded(),
+                    image_url: track.image_url().unwrap_or_default().to_owned(),
+                }),
+                MediaTypes::Radio(track) => Type::Url(protobuf::library::TrackUrl {
+                    url: track.url().to_owned(),
+                }),
+            };
+
+            Self {
+                r#type: Some(r#type),
+                title: value.title().unwrap_or_default().to_owned(),
+                duration: value.duration().map(Into::into),
+                artist_display: value.artist().unwrap_or_default().to_owned(),
+                artist_list: value.artist_list().unwrap_or_default().to_vec(),
+            }
+        }
+    }
+
+    impl TryFrom<protobuf::library::Track> for crate::track::Track {
+        type Error = anyhow::Error;
+
+        fn try_from(value: protobuf::library::Track) -> Result<Self, Self::Error> {
+            use std::path::PathBuf;
+
+            use crate::track::{
+                MediaTypes, PodcastTrackData, RadioTrackData, Track, TrackData, TrackId,
+            };
+            use protobuf::library::track::Type;
+
+            let protobuf::library::Track {
+                r#type,
+                title,
+                duration,
+                artist_display,
+                artist_list,
+            } = value;
+            let r#type = unwrap_msg(r#type, "Track.type")?;
+
+            let inner = match r#type {
+                Type::Music(track) => {
+                    let path = PathBuf::from(track.path);
+                    TrackId::check_path(&path).context("TrackMusic.path")?;
+
+                    MediaTypes::Track(TrackData {
+                        path,
+                        album: (!track.album.is_empty()).then_some(track.album),
+                        genre: (!track.genre.is_empty()).then_some(track.genre),
+                        added_at: track
+                            .added_at
+                            .map(SystemTime::try_from)
+                            .transpose()
+                            .context("TrackMusic.added_at")?,
+                        last_played_at: track
+                            .last_played_at
+                            .map(SystemTime::try_from)
+                            .transpose()
+                            .context("TrackMusic.last_played_at")?,
+                        file_type: None,
+                    })
+                }
+                Type::Podcast(track) => {
+                    TrackId::check_podcast_url(&track.ep_url).context("TrackPodcast.ep_url")?;
+
+                    MediaTypes::Podcast(PodcastTrackData {
+                        url: track.ep_url,
+                        description: (!track.description.is_empty()).then_some(track.description),
+                        downloaded: track.downloaded,
+                        localfile: None,
+                        image_url: (!track.image_url.is_empty()).then_some(track.image_url),
+                    })
+                }
+                Type::Url(track) => {
+                    TrackId::check_url(&track.url).context("TrackUrl.url")?;
+                    MediaTypes::Radio(RadioTrackData { url: track.url })
+                }
+            };
+
+            Ok(Track {
+                inner,
+                duration: duration.map(Into::into),
+                title: (!title.is_empty()).then_some(title),
+                artist_display: (!artist_display.is_empty()).then_some(artist_display),
+                artist_list: (!artist_list.is_empty()).then_some(artist_list),
+            })
+        }
+    }
+
+    /// Data for requesting to scan a specific path in the database
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ScanPathRequest {
+        pub path: PathBuf,
+        pub recursive: bool,
+        pub replace: bool,
+    }
+
+    impl From<ScanPathRequest> for protobuf::library::ScanPathDatabaseRequest {
+        fn from(value: ScanPathRequest) -> Self {
+            Self {
+                path: value.path.to_string_lossy().into_owned(),
+                recursive: value.recursive,
+                replace: value.replace,
+            }
+        }
+    }
+
+    impl TryFrom<protobuf::library::ScanPathDatabaseRequest> for ScanPathRequest {
+        type Error = anyhow::Error;
+
+        fn try_from(
+            value: protobuf::library::ScanPathDatabaseRequest,
+        ) -> Result<Self, Self::Error> {
+            Ok(Self {
+                path: PathBuf::from(value.path),
+                recursive: value.recursive,
+                replace: value.replace,
             })
         }
     }

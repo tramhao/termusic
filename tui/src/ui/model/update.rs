@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -6,7 +6,7 @@ use termusiclib::player::{
     PlayerProgress, RunningStatus, UpdateEvents, UpdatePlaylistEvents, clamp_u16,
 };
 use termusiclib::podcast::{PodcastDLResult, PodcastSyncResult};
-use termusiclib::track::MediaTypesSimple;
+use termusiclib::track::{MediaTypesSimple, Track};
 use tuirealm::props::{AttrValueRef, Attribute, QueryResult};
 
 use crate::ui::ids::Id;
@@ -681,27 +681,23 @@ impl Model {
                 self.database_update_search_tracks(index);
             }
             DBMsg::AddPlaylist(index) => {
-                if !self.dw.search_tracks.is_empty()
-                    && let Some(track) = self.dw.search_tracks.get(index)
-                {
-                    let file = track.as_pathbuf();
-                    if let Err(e) = self.playlist_add(&file) {
-                        self.mount_error_popup(e.context("playlist add"));
-                    }
+                let file = self
+                    .dw
+                    .search_tracks
+                    .get(index)
+                    .and_then(Track::path)
+                    .map(Path::to_path_buf);
+                if let Some(file) = file {
+                    self.playlist_add(&file);
                 }
             }
             DBMsg::AddAllToPlaylist => {
-                let db_search_tracks = self.dw.search_tracks.clone();
-                self.playlist_add_all_from_db(&db_search_tracks);
+                let tracks = self.dw.search_tracks.clone();
+                self.database_add_tracks(&tracks);
             }
 
             DBMsg::AddResultToPlaylist(index) => {
-                if let Some(result) = self.dw.search_results.get(index).cloned()
-                    && let Some(result) =
-                        self.database_get_tracks_by_criteria(self.dw.criteria, &result)
-                {
-                    self.playlist_add_all_from_db(&result);
-                }
+                self.database_add_result(index);
             }
             DBMsg::AddAllResultsToPlaylist => {
                 self.database_add_all_results();
@@ -907,11 +903,7 @@ impl Model {
                 let _ = self.umount_general_search();
             }
 
-            GSMsg::PopupCloseLibraryAddPlaylist => {
-                if let Err(e) = self.general_search_after_library_add_playlist() {
-                    self.mount_error_popup(e.context("general search"));
-                }
-            }
+            GSMsg::PopupCloseLibraryAddPlaylist => self.general_search_after_library_add_playlist(),
             GSMsg::PopupCloseOkLibraryLocate => {
                 self.general_search_after_library_select();
                 let _ = self.umount_general_search();
@@ -979,9 +971,7 @@ impl Model {
     fn update_playlist(&mut self, msg: PLMsg) {
         match msg {
             PLMsg::Add(current_node) => {
-                if let Err(e) = self.playlist_add(&current_node) {
-                    self.mount_error_popup(e.context("playlist add"));
-                }
+                self.playlist_add(&current_node);
             }
             PLMsg::Delete(index) => {
                 self.playlist_delete_item(index);
@@ -1151,6 +1141,23 @@ impl Model {
                     usize::try_from(current_track_index).unwrap(),
                     true,
                 );
+            }
+            ServerReqResponse::DatabaseSearchResults(criteria, results) => {
+                self.database_apply_search_results(criteria, results);
+            }
+            ServerReqResponse::DatabaseTrackSearchResults {
+                request_id,
+                criteria,
+                action,
+                tracks,
+            } => {
+                self.database_apply_track_search_results(request_id, criteria, action, tracks);
+            }
+            ServerReqResponse::DatabaseGlobalSearchResults { request_id, tracks } => {
+                self.database_apply_global_search_results(request_id, &tracks);
+            }
+            ServerReqResponse::RandomTracks(tracks) => {
+                self.playlist_add_track_ids(&tracks);
             }
         }
     }

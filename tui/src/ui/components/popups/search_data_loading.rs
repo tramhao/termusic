@@ -12,9 +12,9 @@ use tuirealm::{
     },
 };
 
-use crate::ui::model::{Model, TMPTrackLoadMsg, UserEvent};
+use crate::ui::model::{Model, UserEvent};
 use crate::ui::msg::Msg;
-use crate::ui::{ids::Id, msg::GSMsg};
+use crate::ui::{ids::Id, msg::GSMsg, tui_cmd::TrackLoadRequest};
 
 #[derive(Component)]
 pub struct SearchDataLoading {
@@ -94,7 +94,7 @@ impl Model {
 
         let playlist = self.playback.playlist.read();
         let tracks = HashSet::from_iter(playlist.tracks().iter().map(Clone::clone));
-        let _ = playlist.request_data(TMPTrackLoadMsg::LoadUncached(tracks, token));
+        let _ = playlist.request_data(TrackLoadRequest::Uncached(tracks, token));
 
         Ok(())
     }
