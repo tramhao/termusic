@@ -449,8 +449,8 @@ impl ServerRequestActor {
                 tracks.extend(fetched?.into_iter().map(Arc::new));
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
             }
-            TrackLoadRequest::Durations(ids) => {
-                self.handle_library_durations(ids);
+            TrackLoadRequest::Durations(ids, cancellation_token) => {
+                self.handle_library_durations(ids, cancellation_token);
             }
         }
 
@@ -458,7 +458,15 @@ impl ServerRequestActor {
     }
 
     /// Handle and batch [`TrackLoadRequest::Durations`].
-    fn handle_library_durations(&mut self, ids: HashSet<TrackId>) {
+    fn handle_library_durations(
+        &mut self,
+        ids: HashSet<TrackId>,
+        cancellation_token: tokio_util::sync::CancellationToken,
+    ) {
+        if cancellation_token.is_cancelled() {
+            return;
+        }
+
         let total = ids.len();
         let (cached, missing) = self.take_cached_or_missing(ids);
         debug!(
@@ -490,31 +498,41 @@ impl ServerRequestActor {
         // execution due to the server loading from disk instead of from database.
         // TODO: determine validity of comment when server loads from database
         self.taskpool.execute(async move {
-            for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
-                let start = std::time::Instant::now();
+            // A whole duration request uses one pool slot and stops at the next cancellation point
+            // when the playlist generation that requested it is replaced.
+            let _ = cancellation_token
+                .run_until_cancelled(async {
+                    for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
+                        let start = std::time::Instant::now();
 
-                // Every requested id gets an answer, so none stays "pending" forever.
-                let mut durations: HashMap<TrackId, Option<Duration>> =
-                    chunk.iter().cloned().map(|id| (id, None)).collect();
+                        // Every requested id gets an answer, so none stays "pending" forever.
+                        let mut durations: HashMap<TrackId, Option<Duration>> =
+                            chunk.iter().cloned().map(|id| (id, None)).collect();
 
-                match Self::fetch_tracks(&mut library_client, chunk.iter().cloned().collect()).await
-                {
-                    Ok(tracks) => {
-                        for track in tracks {
-                            durations.insert(track.as_trackid(), track.duration());
+                        match Self::fetch_tracks(
+                            &mut library_client,
+                            chunk.iter().cloned().collect(),
+                        )
+                        .await
+                        {
+                            Ok(tracks) => {
+                                for track in tracks {
+                                    durations.insert(track.as_trackid(), track.duration());
+                                }
+                            }
+                            Err(err) => warn!("Failed to load track durations: {err:#}"),
                         }
+
+                        debug!(
+                            "Fetched durations for chunk of {} tracks in {:?}",
+                            chunk.len(),
+                            start.elapsed()
+                        );
+
+                        let _ = tx_main.send(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
                     }
-                    Err(err) => warn!("Failed to load track durations: {err:#}"),
-                }
-
-                debug!(
-                    "Fetched durations for chunk of {} tracks in {:?}",
-                    chunk.len(),
-                    start.elapsed()
-                );
-
-                let _ = tx_main.send(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
-            }
+                })
+                .await;
         });
     }
 

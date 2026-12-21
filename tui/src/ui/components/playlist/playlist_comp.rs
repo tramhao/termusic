@@ -1008,7 +1008,9 @@ impl Model {
 
         debug!("Requesting durations for {} tracks", missing.len());
 
-        let request = TrackLoadRequest::Durations(missing.into_iter().collect());
+        let cancellation_token = playlist.duration_request_token();
+        let request =
+            TrackLoadRequest::Durations(missing.into_iter().collect(), cancellation_token);
         if let Err(err) = playlist.request_data(request) {
             error!("Failed to request track durations: {err}");
         }

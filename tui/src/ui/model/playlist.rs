@@ -11,6 +11,7 @@ use termusiclib::player::PlaylistRemoveTrackInfo;
 use termusiclib::player::playlist_helpers::{PlaylistAddTrack, PlaylistTrackSource};
 use termusiclib::utils::get_parent_folder;
 use tokio::sync::mpsc::error::SendError;
+use tokio_util::sync::CancellationToken;
 
 use crate::ui::server_req_actor::TuiCmdSender;
 use crate::ui::track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN};
@@ -33,6 +34,8 @@ pub struct TUIPlaylist {
     duration: PlaylistDuration,
     track_durations: HashMap<TrackId, Option<Duration>>,
     pending_track_durations: HashSet<TrackId>,
+    /// Cancels duration requests belonging to an obsolete playlist generation.
+    duration_request_cancel: CancellationToken,
 }
 
 /// Summed duration of a playlist.
@@ -54,6 +57,7 @@ impl TUIPlaylist {
             cache_tx: tx,
             track_durations: HashMap::new(),
             pending_track_durations: HashSet::new(),
+            duration_request_cancel: CancellationToken::new(),
             duration: PlaylistDuration::default(),
         }
     }
@@ -83,7 +87,7 @@ impl TUIPlaylist {
         self.tracks.clear();
         self.current_track_idx.take();
         self.last_requested_range.take();
-        self.pending_track_durations.clear();
+        self.cancel_duration_requests();
         self.recompute_duration();
     }
 
@@ -240,6 +244,7 @@ impl TUIPlaylist {
 
     /// Completely overwrite the tracks in this playlist.
     pub fn set_tracks(&mut self, tracks: Vec<TrackId>) {
+        self.cancel_duration_requests();
         self.tracks = tracks;
         self.recompute_duration();
 
@@ -383,6 +388,18 @@ impl TUIPlaylist {
         self.duration = duration;
     }
 
+    /// Get a token for duration requests associated with the current playlist generation.
+    pub fn duration_request_token(&self) -> CancellationToken {
+        self.duration_request_cancel.clone()
+    }
+
+    /// Cancel duration work and pending state from the previous playlist generation.
+    fn cancel_duration_requests(&mut self) {
+        self.duration_request_cancel.cancel();
+        self.duration_request_cancel = CancellationToken::new();
+        self.pending_track_durations.clear();
+    }
+
     /// Get (deduplicated) tracks for which a lookup was never requested, and mark them as pending.
     pub fn take_tracks_missing_duration(&mut self) -> Vec<TrackId> {
         let mut missing = Vec::new();
@@ -404,6 +421,13 @@ impl TUIPlaylist {
             self.track_durations.insert(id, dur);
         }
         self.recompute_duration();
+    }
+}
+
+/// Ensure that requests are cancelled when the playlist is dropped.
+impl Drop for TUIPlaylist {
+    fn drop(&mut self) {
+        self.cancel_duration_requests();
     }
 }
 
@@ -449,6 +473,31 @@ mod tests {
             assert!(expected.end <= tracks.len());
 
             HashSet::from_iter(tracks[expected].iter().cloned())
+        }
+
+        #[test]
+        fn replacing_playlist_cancels_duration_requests() {
+            let (mut playlist, _rx) = create_fixture(0..2);
+            let old_token = playlist.duration_request_token();
+            assert_ne!(playlist.take_tracks_missing_duration(), [] as [TrackId; 0]);
+
+            let tracks = playlist.tracks().to_vec();
+            playlist.set_tracks(tracks);
+
+            assert!(old_token.is_cancelled());
+            assert!(!playlist.duration_request_token().is_cancelled());
+            assert_ne!(playlist.take_tracks_missing_duration(), [] as [TrackId; 0]);
+        }
+
+        #[test]
+        fn clearing_playlist_cancels_duration_requests() {
+            let (mut playlist, _rx) = create_fixture(0..2);
+            let old_token = playlist.duration_request_token();
+
+            playlist.clear();
+
+            assert!(old_token.is_cancelled());
+            assert!(!playlist.duration_request_token().is_cancelled());
         }
 
         #[test]
