@@ -432,50 +432,57 @@ impl ServerRequestActor {
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
             }
             TrackLoadRequest::Durations(ids) => {
-                let total = ids.len();
-                let (cached, missing) = self.take_cached_or_missing(ids);
-                debug!(
-                    "Durations request: {total} tracks ({} cached, {} to fetch)",
-                    cached.len(),
-                    missing.len()
-                );
-
-                let from_cache: HashMap<TrackId, Option<Duration>> = cached
-                    .iter()
-                    .map(|track| (track.as_trackid(), track.duration()))
-                    .collect();
-
-                // Send already loaded durations instead of keeping them until later.
-                if !from_cache.is_empty() {
-                    self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(from_cache)));
-                }
-
-                let missing: Vec<TrackId> = missing.into_iter().collect();
-                for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
-                    let start = std::time::Instant::now();
-
-                    // every requested id gets an answer, so none stays "pending" forever
-                    let mut durations: HashMap<TrackId, Option<Duration>> =
-                        chunk.iter().cloned().map(|id| (id, None)).collect();
-
-                    match self.fetch_tracks(chunk.iter().cloned().collect()).await {
-                        Ok(tracks) => {
-                            for track in tracks {
-                                durations.insert(track.as_trackid(), track.duration());
-                            }
-                        }
-                        Err(err) => warn!("Failed to load track durations: {err:#}"),
-                    }
-
-                    debug!(
-                        "Fetched durations for chunk of {} tracks in {:?}",
-                        chunk.len(),
-                        start.elapsed()
-                    );
-
-                    self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
-                }
+                return self.handle_library_durations(ids).await;
             }
+        }
+
+        Ok(())
+    }
+
+    /// Handle and batch [`TrackLoadRequest::Durations`].
+    async fn handle_library_durations(&mut self, ids: HashSet<TrackId>) -> Result<()> {
+        let total = ids.len();
+        let (cached, missing) = self.take_cached_or_missing(ids);
+        debug!(
+            "Durations request: {total} tracks ({} cached, {} to fetch)",
+            cached.len(),
+            missing.len()
+        );
+
+        let from_cache: HashMap<TrackId, Option<Duration>> = cached
+            .iter()
+            .map(|track| (track.as_trackid(), track.duration()))
+            .collect();
+
+        // Send already loaded durations instead of keeping them until later.
+        if !from_cache.is_empty() {
+            self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(from_cache)));
+        }
+
+        let missing: Vec<TrackId> = missing.into_iter().collect();
+        for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
+            let start = std::time::Instant::now();
+
+            // every requested id gets an answer, so none stays "pending" forever
+            let mut durations: HashMap<TrackId, Option<Duration>> =
+                chunk.iter().cloned().map(|id| (id, None)).collect();
+
+            match self.fetch_tracks(chunk.iter().cloned().collect()).await {
+                Ok(tracks) => {
+                    for track in tracks {
+                        durations.insert(track.as_trackid(), track.duration());
+                    }
+                }
+                Err(err) => warn!("Failed to load track durations: {err:#}"),
+            }
+
+            debug!(
+                "Fetched durations for chunk of {} tracks in {:?}",
+                chunk.len(),
+                start.elapsed()
+            );
+
+            self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
         }
 
         Ok(())
