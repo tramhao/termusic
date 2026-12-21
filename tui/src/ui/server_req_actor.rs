@@ -34,6 +34,9 @@ pub type TuiCmdSender = UnboundedSender<TuiCmd>;
 pub type TuiCmdReciever = UnboundedReceiver<TuiCmd>;
 pub type TuiCmdSenderWeak = WeakUnboundedSender<TuiCmd>;
 
+/// Keep single responses small for huge playlists, and update the title progressively.
+const CHUNK: usize = 200;
+
 /// Actor that handles all requests to the Server via GRPC.
 ///
 /// This actor can be given commands via [`TuiCmd`] and responds on [`TxToMain`].
@@ -328,15 +331,14 @@ impl ServerRequestActor {
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
             }
             TrackLoadRequest::Durations(ids) => {
-                /// Keep single responses small for huge playlists, and update the title progressively.
-                const CHUNK: usize = 200;
-
                 let (cached, missing) = self.take_cached_or_missing(ids);
 
                 let from_cache: HashMap<TrackId, Option<Duration>> = cached
                     .iter()
                     .map(|track| (track.as_trackid(), track.duration()))
                     .collect();
+
+                // Send already loaded durations instead of keeping them until later.
                 if !from_cache.is_empty() {
                     self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(from_cache)));
                 }

@@ -673,7 +673,7 @@ mod tests {
             playlist.set_tracks(vec![a.clone(), a.clone(), a.clone()]);
 
             // the same track is only requested once, and not again while pending
-            assert_eq!(playlist.take_tracks_missing_duration(), vec![a.clone()]);
+            assert_eq!(playlist.take_tracks_missing_duration(), &[a.clone()]);
             assert_eq!(
                 playlist.take_tracks_missing_duration(),
                 [] as [termusiclib::track::TrackId; 0]

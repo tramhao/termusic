@@ -84,7 +84,7 @@ pub enum TrackLoadRequest {
     ///
     /// Cancelling the token discards the in-flight response when possible.
     Uncached(HashSet<TrackId>, CancellationToken),
-    /// Look up only the durations of the given tracks, without touching the track cache.
+    /// Look up only the durations of the given tracks, without inserting into the track cache.
     ///
     /// Answered with [`PLMsg::DurationsLoaded`](crate::ui::msg::PLMsg::DurationsLoaded).
     Durations(HashSet<TrackId>),
