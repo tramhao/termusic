@@ -1,7 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 use pathdiff::diff_paths;
@@ -28,6 +29,19 @@ pub struct TUIPlaylist {
     last_requested_range: Option<Range<usize>>,
 
     cache_tx: TuiCmdSender,
+
+    duration: PlaylistDuration,
+    track_durations: HashMap<TrackId, Option<Duration>>,
+    pending_track_durations: HashSet<TrackId>,
+}
+
+/// Summed duration of a playlist.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlaylistDuration {
+    /// Sum of all tracks with a known duration.
+    pub known: Duration,
+    /// Tracks whose duration is unknown (not loaded yet, not available, or a radio stream).
+    pub unknown: usize,
 }
 
 impl TUIPlaylist {
@@ -38,6 +52,9 @@ impl TUIPlaylist {
             last_requested_range: None,
             loop_mode: LoopMode::default(),
             cache_tx: tx,
+            track_durations: HashMap::new(),
+            pending_track_durations: HashSet::new(),
+            duration: PlaylistDuration::default(),
         }
     }
 
@@ -56,11 +73,18 @@ impl TUIPlaylist {
         &self.tracks
     }
 
+    #[must_use]
+    pub fn duration(&self) -> PlaylistDuration {
+        self.duration
+    }
+
     /// Clear the current Playlist's contents.
     pub fn clear(&mut self) {
         self.tracks.clear();
         self.current_track_idx.take();
         self.last_requested_range.take();
+        self.pending_track_durations.clear();
+        self.recompute_duration();
     }
 
     /// Set a specific [`LoopMode`].
@@ -115,6 +139,7 @@ impl TUIPlaylist {
         }
 
         self.tracks.remove(index);
+        self.recompute_duration();
 
         // Update the current playing track index.
         // TODO: maybe this can be improved somehow? Maybe by providing the current track idx in each message?
@@ -167,6 +192,7 @@ impl TUIPlaylist {
                 self.tracks.push(id);
             }
 
+            self.recompute_duration();
             self.check_enough_cached();
             return Ok(());
         }
@@ -178,6 +204,7 @@ impl TUIPlaylist {
         }
 
         self.last_requested_range.take();
+        self.recompute_duration();
         self.check_enough_cached();
         Ok(())
     }
@@ -214,6 +241,8 @@ impl TUIPlaylist {
     /// Completely overwrite the tracks in this playlist.
     pub fn set_tracks(&mut self, tracks: Vec<TrackId>) {
         self.tracks = tracks;
+        self.recompute_duration();
+
         // remove the current index, as it is unknown if the data is the same
         self.current_track_idx.take();
         self.last_requested_range.take();
@@ -337,17 +366,60 @@ impl TUIPlaylist {
         self.cache_tx
             .send(TuiCmd::Library(LibraryCmd::GetTracks(msg)))
     }
+
+    /// Recalculate [`Self::duration`] from the known durations. No IO, only hash lookups.
+    fn recompute_duration(&mut self) {
+        let mut duration = PlaylistDuration::default();
+        for id in &self.tracks {
+            match id {
+                TrackId::Track(_) | TrackId::Podcast(_) => match self.track_durations.get(id) {
+                    Some(Some(dur)) => duration.known += *dur,
+                    _ => duration.unknown += 1,
+                },
+                // radio streams have no duration
+                TrackId::Radio(_) => duration.unknown += 1,
+            }
+        }
+        self.duration = duration;
+    }
+
+    /// Get (deduplicated) tracks for which a lookup was never requested, and mark them as pending.
+    pub fn take_tracks_missing_duration(&mut self) -> Vec<TrackId> {
+        let mut missing = Vec::new();
+        for id in &self.tracks {
+            if matches!(id, TrackId::Track(_) | TrackId::Podcast(_))
+                && !self.track_durations.contains_key(id)
+                && self.pending_track_durations.insert(id.clone())
+            {
+                missing.push(id.clone());
+            }
+        }
+        missing
+    }
+
+    /// Apply looked-up durations and refresh the total.
+    pub fn apply_durations(&mut self, durations: HashMap<TrackId, Option<Duration>>) {
+        for (id, dur) in durations {
+            self.pending_track_durations.remove(&id);
+            self.track_durations.insert(id, dur);
+        }
+        self.recompute_duration();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     mod cache {
         use std::ops::Range;
-        use std::{collections::HashSet, path::PathBuf};
+        use std::time::Duration;
+        use std::{
+            collections::{HashMap, HashSet},
+            path::PathBuf,
+        };
 
         use tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
 
-        use super::super::TUIPlaylist;
+        use super::super::{PlaylistDuration, TUIPlaylist};
         use crate::ui::server_req_actor::TuiCmdReciever;
         use crate::ui::track_cache::PINNED_TRACKS_LOAD;
         use crate::ui::tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd};
@@ -534,6 +606,87 @@ mod tests {
                 rx.try_recv().unwrap(),
                 TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Pinned(expected)))
             );
+        }
+
+        #[test]
+        fn mixed_track_types() {
+            let (tx, _rx) = unbounded_channel();
+            let mut playlist = TUIPlaylist::new(tx);
+            let podcast = TrackId::Podcast("http://pod.example/ep.mp3".to_owned());
+            playlist.set_tracks(vec![
+                TrackId::Track(PathBuf::from("/a.mp3")),
+                TrackId::Track(PathBuf::from("/b.mp3")),
+                TrackId::Radio("http://radio.example".to_owned()),
+                podcast.clone(),
+            ]);
+
+            // nothing looked up yet
+            assert_eq!(playlist.duration().known, Duration::ZERO);
+            assert_eq!(playlist.duration().unknown, 4);
+
+            playlist.apply_durations(HashMap::from([
+                (
+                    TrackId::Track(PathBuf::from("/a.mp3")),
+                    Some(Duration::from_secs(10)),
+                ),
+                (TrackId::Track(PathBuf::from("/b.mp3")), None),
+                (podcast, Some(Duration::from_secs(20))),
+            ]));
+
+            assert_eq!(playlist.duration().known, Duration::from_secs(30));
+            // "/b.mp3" is not in the database and the radio has no duration
+            assert_eq!(playlist.duration().unknown, 2);
+
+            playlist.clear();
+            assert_eq!(playlist.duration(), PlaylistDuration::default());
+        }
+
+        #[test]
+        fn add_in_the_middle_updates_duration() {
+            let (tx, _rx) = unbounded_channel();
+            let mut playlist = TUIPlaylist::new(tx);
+            let a = TrackId::Track(PathBuf::from("/a.mp3"));
+            let b = TrackId::Track(PathBuf::from("/b.mp3"));
+            playlist.set_tracks(vec![a.clone(), b.clone()]);
+            playlist.apply_durations(HashMap::from([
+                (a, Some(Duration::from_secs(10))),
+                (b, Some(Duration::from_secs(20))),
+            ]));
+            assert_eq!(playlist.duration().known, Duration::from_secs(30));
+
+            // index 1 < len, so this takes the "insert at position" branch
+            playlist
+                .add_tracks(PlaylistAddTrack::new_single(
+                    1,
+                    PlaylistTrackSource::Path("/a.mp3".to_owned()),
+                ))
+                .unwrap();
+
+            assert_eq!(playlist.duration().known, Duration::from_secs(40));
+        }
+
+        #[test]
+        fn duplicate_tracks_are_counted_each_time() {
+            let (tx, _rx) = unbounded_channel();
+            let mut playlist = TUIPlaylist::new(tx);
+            let a = TrackId::Track(PathBuf::from("/a.mp3"));
+            playlist.set_tracks(vec![a.clone(), a.clone(), a.clone()]);
+
+            // the same track is only requested once, and not again while pending
+            assert_eq!(playlist.take_tracks_missing_duration(), vec![a.clone()]);
+            assert_eq!(
+                playlist.take_tracks_missing_duration(),
+                [] as [termusiclib::track::TrackId; 0]
+            );
+
+            playlist.apply_durations(HashMap::from([(a, Some(Duration::from_secs(10)))]));
+
+            // every entry in the playlist counts, not every distinct track
+            assert_eq!(playlist.duration().known, Duration::from_secs(30));
+            assert_eq!(playlist.duration().unknown, 0);
+
+            playlist.remove_simple(1).unwrap();
+            assert_eq!(playlist.duration().known, Duration::from_secs(20));
         }
     }
 }

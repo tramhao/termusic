@@ -1,4 +1,8 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use termusiclib::{
@@ -322,6 +326,38 @@ impl ServerRequestActor {
 
                 tracks.extend(fetched?.into_iter().map(Arc::new));
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
+            }
+            TrackLoadRequest::Durations(ids) => {
+                /// Keep single responses small for huge playlists, and update the title progressively.
+                const CHUNK: usize = 200;
+
+                let (cached, missing) = self.take_cached_or_missing(ids);
+
+                let from_cache: HashMap<TrackId, Option<Duration>> = cached
+                    .iter()
+                    .map(|track| (track.as_trackid(), track.duration()))
+                    .collect();
+                if !from_cache.is_empty() {
+                    self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(from_cache)));
+                }
+
+                let missing: Vec<TrackId> = missing.into_iter().collect();
+                for chunk in missing.chunks(CHUNK) {
+                    // every requested id gets an answer, so none stays "pending" forever
+                    let mut durations: HashMap<TrackId, Option<Duration>> =
+                        chunk.iter().cloned().map(|id| (id, None)).collect();
+
+                    match self.fetch_tracks(chunk.iter().cloned().collect()).await {
+                        Ok(tracks) => {
+                            for track in tracks {
+                                durations.insert(track.as_trackid(), track.duration());
+                            }
+                        }
+                        Err(err) => warn!("Failed to load track durations: {err:#}"),
+                    }
+
+                    self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
+                }
             }
         }
 

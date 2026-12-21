@@ -742,16 +742,14 @@ mod tests {
             track_ops::{
                 AlbumRead, ArtistRead, RowOrdering, TrackRead, all_distinct_directories,
                 all_distinct_genres, count_all_track_artist_mapping,
-                delete_tracks_artists_mapping_for, get_all_tracks, get_last_position,
-                get_track_from_path, get_tracks_from_album, get_tracks_from_artist,
-                get_tracks_from_directory, get_tracks_from_genre, get_tracks_from_genre_like,
-                set_last_position, track_exists,
+                delete_tracks_artists_mapping_for, get_all_artists_for_track, get_all_tracks,
+                get_last_position, get_track_from_path, get_tracks_from_album,
+                get_tracks_from_artist, get_tracks_from_directory, get_tracks_from_genre,
+                get_tracks_from_genre_like, set_last_position, track_exists,
             },
         },
         track::TrackMetadata,
     };
-
-    use super::get_all_artists_for_track;
 
     #[test]
     fn artists_for_track() {
