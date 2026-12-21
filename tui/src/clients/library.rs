@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, transport::Channel};
 
 /// Handle TUI Requests to the server.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LibraryConsumer {
     client: LibraryClient<Channel>,
 }

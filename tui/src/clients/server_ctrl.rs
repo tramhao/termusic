@@ -6,7 +6,7 @@ use termusiclib::player::protobuf::{
 use tonic::{Request, transport::Channel};
 
 /// Handle TUI Requests to the server.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ServerControlConsumer {
     client: ServerControlClient<Channel>,
 }
