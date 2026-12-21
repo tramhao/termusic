@@ -1,8 +1,10 @@
 //! This Module contains all TUI-specific message types.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use termusiclib::player::protobuf::player::GetProgressResponse;
 
@@ -693,6 +695,9 @@ pub enum PLMsg {
 
     /// Notify that a specific track has been loaded and requested to be notified about.
     TrackNotify(Arc<Track>),
+
+    /// Durations of tracks that were looked up for the playlist total.
+    DurationsLoaded(HashMap<TrackId, Option<Duration>>),
 }
 
 #[derive(Clone, Debug, PartialEq)]

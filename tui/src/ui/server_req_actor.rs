@@ -1,4 +1,8 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use termusiclib::{
@@ -29,6 +33,9 @@ use crate::{
 pub type TuiCmdSender = UnboundedSender<TuiCmd>;
 pub type TuiCmdReciever = UnboundedReceiver<TuiCmd>;
 pub type TuiCmdSenderWeak = WeakUnboundedSender<TuiCmd>;
+
+/// Keep single responses small for huge playlists, and update the title progressively.
+const CHUNK: usize = 200;
 
 /// Actor that handles all requests to the Server via GRPC.
 ///
@@ -322,6 +329,51 @@ impl ServerRequestActor {
 
                 tracks.extend(fetched?.into_iter().map(Arc::new));
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
+            }
+            TrackLoadRequest::Durations(ids) => {
+                let total = ids.len();
+                let (cached, missing) = self.take_cached_or_missing(ids);
+                debug!(
+                    "Durations request: {total} tracks ({} cached, {} to fetch)",
+                    cached.len(),
+                    missing.len()
+                );
+
+                let from_cache: HashMap<TrackId, Option<Duration>> = cached
+                    .iter()
+                    .map(|track| (track.as_trackid(), track.duration()))
+                    .collect();
+
+                // Send already loaded durations instead of keeping them until later.
+                if !from_cache.is_empty() {
+                    self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(from_cache)));
+                }
+
+                let missing: Vec<TrackId> = missing.into_iter().collect();
+                for chunk in missing.chunks(CHUNK) {
+                    let start = std::time::Instant::now();
+
+                    // every requested id gets an answer, so none stays "pending" forever
+                    let mut durations: HashMap<TrackId, Option<Duration>> =
+                        chunk.iter().cloned().map(|id| (id, None)).collect();
+
+                    match self.fetch_tracks(chunk.iter().cloned().collect()).await {
+                        Ok(tracks) => {
+                            for track in tracks {
+                                durations.insert(track.as_trackid(), track.duration());
+                            }
+                        }
+                        Err(err) => warn!("Failed to load track durations: {err:#}"),
+                    }
+
+                    debug!(
+                        "Fetched durations for chunk of {} tracks in {:?}",
+                        chunk.len(),
+                        start.elapsed()
+                    );
+
+                    self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
+                }
             }
         }
 

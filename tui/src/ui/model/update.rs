@@ -1031,6 +1031,7 @@ impl Model {
                     }
                 }
             }
+            PLMsg::DurationsLoaded(d) => self.handle_playlist_durations(d),
         }
     }
 
