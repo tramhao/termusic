@@ -77,18 +77,24 @@ pub enum PlaylistCmd {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackLoadRequest {
     /// Load one track.
+    /// Multiple loads may be batched together.
+    /// Order with other Server Requests is not guranteed.
     ///
     /// Whether it should notify is handled by the track cache.
     Track(TrackId),
     /// Refresh the set of tracks that are pinned.
+    ///
+    /// Order with other Server Requests is not guranteed.
     Pinned(HashSet<TrackId>),
     /// Load tracks for search without caching newly fetched data.
     ///
     /// Cancelling the token discards the in-flight response when possible.
+    /// Order with other Server Requests is not guranteed.
     Uncached(HashSet<TrackId>, CancellationToken),
     /// Look up only the durations of the given tracks, without inserting into the track cache.
     ///
     /// Answered with [`PLMsg::DurationsLoaded`](crate::ui::msg::PLMsg::DurationsLoaded).
+    /// Order with other Server Requests is not guranteed.
     Durations(HashSet<TrackId>),
 }
 

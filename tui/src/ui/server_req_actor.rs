@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
     time::Duration,
 };
@@ -25,7 +25,7 @@ use crate::{
     ui::{
         model::TxToMain,
         msg::{GSMsg, Msg, PLMsg, SearchCriteria, ServerReqResponse},
-        track_cache::SharedTrackCache,
+        track_cache::{SharedTrackCache, TrackCache},
         tui_cmd::{LibraryCmd, PlaylistCmd, TrackLoadRequest, TuiCmd},
     },
 };
@@ -34,8 +34,12 @@ pub type TuiCmdSender = UnboundedSender<TuiCmd>;
 pub type TuiCmdReciever = UnboundedReceiver<TuiCmd>;
 pub type TuiCmdSenderWeak = WeakUnboundedSender<TuiCmd>;
 
-/// Keep single responses small for huge playlists, and update the title progressively.
-const CHUNK: usize = 200;
+/// Split a single [`TrackLoadRequest::Durations`] request into smaller parts and update the title progressively.
+const DURATIONS_CHUNK_SIZE: usize = 200;
+/// The max number of commands to batch together before processing.
+const MAX_BATCH_SIZE: usize = 100;
+/// The max number of non-consecutive commands to process before yielding.
+const MAX_NON_CONSECUTIVE: usize = 10;
 
 /// Actor that handles all requests to the Server via GRPC.
 ///
@@ -49,6 +53,10 @@ pub struct ServerRequestActor {
     rx_cmd: TuiCmdReciever,
     tx_main: TxToMain,
     track_cache: SharedTrackCache,
+
+    /// Cached commands that were skipped for batch processing.
+    /// The commands are FIFO. The newested is pushed at the back, and the oldest is popped from the front.
+    cmds: VecDeque<TuiCmd>,
 }
 
 impl ServerRequestActor {
@@ -75,6 +83,8 @@ impl ServerRequestActor {
             rx_cmd,
             tx_main,
             track_cache,
+
+            cmds: VecDeque::with_capacity(MAX_NON_CONSECUTIVE),
         };
 
         tokio::spawn(Self::run(obj))
@@ -82,8 +92,20 @@ impl ServerRequestActor {
 
     /// The actor loop.
     async fn run(mut actor: Self) {
-        while let Some(cmd) = actor.rx_cmd.recv().await {
-            trace!("Requests waiting to process: {}", actor.rx_cmd.len());
+        loop {
+            let cmd = match actor.cmds.pop_front() {
+                Some(v) => v,
+                None => match actor.rx_cmd.recv().await {
+                    Some(v) => v,
+                    None => break,
+                },
+            };
+
+            trace!(
+                "Requests waiting to process: {} Cached: {}",
+                actor.rx_cmd.len(),
+                actor.cmds.len()
+            );
 
             if let Err(err) = actor.handle_cmd(cmd).await {
                 error!("Error processing command to server: {err:#?}");
@@ -281,50 +303,100 @@ impl ServerRequestActor {
         Ok(())
     }
 
-    /// Handle [`TrackLoadRequest::Track`].
+    /// Get a new command for batching, if pre-conditions allow.
+    ///
+    /// No command is taken if the pre-conditions for batching are not met.
+    ///
+    /// This is mainly to de-duplicate implementations of this across various commands.
+    fn batcher(&mut self, current_batch_len: usize) -> Option<TuiCmd> {
+        if current_batch_len >= MAX_BATCH_SIZE || self.cmds.len() >= MAX_NON_CONSECUTIVE {
+            None
+        } else {
+            self.rx_cmd.try_recv().ok()
+        }
+    }
+
+    /// Handle and batch [`TrackLoadRequest::Track`].
     async fn handle_library_single_track(&mut self, id: TrackId) -> Result<()> {
-        let ids = HashSet::from([id]);
+        let mut ids = HashSet::from([id]);
+
+        // Try to batch together multiple Track load requests to reduce the number of gRPC calls.
+        while let Some(cmd) = self.batcher(ids.len()) {
+            match cmd {
+                TuiCmd::Library(LibraryCmd::GetTracks(TrackLoadRequest::Track(id))) => {
+                    ids.insert(id);
+                }
+                v => {
+                    self.cmds.push_back(v);
+                }
+            }
+        }
+
+        debug!(
+            "Batched {} Track loads together. Cached {} non-consecutive commands.",
+            ids.len(),
+            self.cmds.len()
+        );
 
         // Ask cache again, as this message might get triggered a bunch on startup for each track draw in the
         // playlist component, as pinned track cache might only happen later.
         let (existing, missing) = self.take_cached_or_missing(ids);
 
-        let track = if missing.is_empty() {
-            existing
-                .into_iter()
-                .next()
-                .expect("Expected a single track!")
-        } else {
-            let response = match self.fetch_tracks(missing.clone()).await {
-                Ok(v) => v,
-                Err(err) => {
-                    let mut track_cache = self.track_cache.write();
+        let response = match self.fetch_tracks(missing.clone()).await {
+            Ok(v) => v,
+            Err(err) => {
+                let mut track_cache = self.track_cache.write();
 
-                    let track = missing.iter().next().expect("Expected a single track!");
-
-                    track_cache.mark_failed(track);
-
-                    return Err(err);
+                for track in missing {
+                    track_cache.mark_failed(&track);
                 }
-            };
-            response
-                .into_iter()
-                .map(Arc::new)
-                .next()
-                .expect("Expected a single track!")
+
+                self.single_track_process_iter(existing.into_iter(), &mut track_cache);
+
+                return Err(err);
+            }
         };
+
+        let tracks = response.into_iter().map(Arc::new);
 
         let mut track_cache = self.track_cache.write();
 
-        let (track, in_flight) = track_cache.insert_new(track);
+        let mut unresolved = missing;
+        let iter = existing.into_iter().chain(tracks).inspect(|v| {
+            unresolved.remove(&v.as_trackid());
+        });
 
-        if in_flight.is_some_and(|v| v.notify) {
-            self.send_response(Msg::Playlist(PLMsg::TrackNotify(track.clone())));
-        } else {
-            self.send_response(Msg::ForceRedraw);
+        self.single_track_process_iter(iter, &mut track_cache);
+
+        for track in unresolved {
+            track_cache.mark_failed(&track);
         }
 
         Ok(())
+    }
+
+    /// Insert into cache and send the appropriate notifications.
+    fn single_track_process_iter(
+        &self,
+        iter: impl Iterator<Item = Arc<Track>>,
+        track_cache: &mut TrackCache,
+    ) {
+        let mut send_redraw = false;
+
+        for track in iter {
+            let (track, in_flight) = track_cache.insert_new(track);
+
+            if in_flight.is_some_and(|v| v.notify) {
+                self.send_response(Msg::Playlist(PLMsg::TrackNotify(track.clone())));
+            } else {
+                send_redraw = true;
+            }
+        }
+
+        // Send a single message instead of one per track.
+        if send_redraw {
+            self.send_response(Msg::ForceRedraw);
+        }
     }
 
     /// Load tracks via [`LibraryCmd::GetTracks`] grpc, according to [`TrackLoadRequest`].
@@ -379,7 +451,7 @@ impl ServerRequestActor {
                 }
 
                 let missing: Vec<TrackId> = missing.into_iter().collect();
-                for chunk in missing.chunks(CHUNK) {
+                for chunk in missing.chunks(DURATIONS_CHUNK_SIZE) {
                     let start = std::time::Instant::now();
 
                     // every requested id gets an answer, so none stays "pending" forever
