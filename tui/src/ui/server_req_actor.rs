@@ -331,7 +331,13 @@ impl ServerRequestActor {
                 self.send_response(Msg::GeneralSearch(GSMsg::PlaylistDataReady(tracks)));
             }
             TrackLoadRequest::Durations(ids) => {
+                let total = ids.len();
                 let (cached, missing) = self.take_cached_or_missing(ids);
+                debug!(
+                    "Durations request: {total} tracks ({} cached, {} to fetch)",
+                    cached.len(),
+                    missing.len()
+                );
 
                 let from_cache: HashMap<TrackId, Option<Duration>> = cached
                     .iter()
@@ -345,6 +351,8 @@ impl ServerRequestActor {
 
                 let missing: Vec<TrackId> = missing.into_iter().collect();
                 for chunk in missing.chunks(CHUNK) {
+                    let start = std::time::Instant::now();
+
                     // every requested id gets an answer, so none stays "pending" forever
                     let mut durations: HashMap<TrackId, Option<Duration>> =
                         chunk.iter().cloned().map(|id| (id, None)).collect();
@@ -357,6 +365,12 @@ impl ServerRequestActor {
                         }
                         Err(err) => warn!("Failed to load track durations: {err:#}"),
                     }
+
+                    debug!(
+                        "Fetched durations for chunk of {} tracks in {:?}",
+                        chunk.len(),
+                        start.elapsed()
+                    );
 
                     self.send_response(Msg::Playlist(PLMsg::DurationsLoaded(durations)));
                 }
