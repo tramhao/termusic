@@ -83,6 +83,8 @@ impl ServerRequestActor {
     /// The actor loop.
     async fn run(mut actor: Self) {
         while let Some(cmd) = actor.rx_cmd.recv().await {
+            trace!("Requests waiting to process: {}", actor.rx_cmd.len());
+
             if let Err(err) = actor.handle_cmd(cmd).await {
                 error!("Error processing command to server: {err:#?}");
             }
