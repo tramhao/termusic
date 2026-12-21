@@ -76,8 +76,10 @@ pub enum PlaylistCmd {
 /// A request for tracks managed by [`LibraryCmd::GetTracks`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackLoadRequest {
-    /// Load one track and optionally notify the currently-playing UI.
-    Track(TrackId, bool),
+    /// Load one track.
+    ///
+    /// Whether it should notify is handled by the track cache.
+    Track(TrackId),
     /// Refresh the set of tracks that are pinned.
     Pinned(HashSet<TrackId>),
     /// Load tracks for search without caching newly fetched data.

@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use termusiclib::{
     player::{
         playlist_helpers::PlaylistRemoveTrackType,
@@ -281,30 +281,57 @@ impl ServerRequestActor {
         Ok(())
     }
 
+    /// Handle [`TrackLoadRequest::Track`].
+    async fn handle_library_single_track(&mut self, id: TrackId) -> Result<()> {
+        let ids = HashSet::from([id]);
+
+        // Ask cache again, as this message might get triggered a bunch on startup for each track draw in the
+        // playlist component, as pinned track cache might only happen later.
+        let (existing, missing) = self.take_cached_or_missing(ids);
+
+        let track = if missing.is_empty() {
+            existing
+                .into_iter()
+                .next()
+                .expect("Expected a single track!")
+        } else {
+            let response = match self.fetch_tracks(missing.clone()).await {
+                Ok(v) => v,
+                Err(err) => {
+                    let mut track_cache = self.track_cache.write();
+
+                    let track = missing.iter().next().expect("Expected a single track!");
+
+                    track_cache.mark_failed(track);
+
+                    return Err(err);
+                }
+            };
+            response
+                .into_iter()
+                .map(Arc::new)
+                .next()
+                .expect("Expected a single track!")
+        };
+
+        let mut track_cache = self.track_cache.write();
+
+        let (track, in_flight) = track_cache.insert_new(track);
+
+        if in_flight.is_some_and(|v| v.notify) {
+            self.send_response(Msg::Playlist(PLMsg::TrackNotify(track.clone())));
+        } else {
+            self.send_response(Msg::ForceRedraw);
+        }
+
+        Ok(())
+    }
+
     /// Load tracks via [`LibraryCmd::GetTracks`] grpc, according to [`TrackLoadRequest`].
     async fn handle_library_gettracks(&mut self, cmd: TrackLoadRequest) -> Result<()> {
         match cmd {
-            TrackLoadRequest::Track(id, notify) => {
-                let ids = HashSet::from([id]);
-
-                // Ask cache again, as this message might get triggered a bunch on startup for each track draw in the
-                // playlist component, as pinned track cache might only happen later.
-                let (existing, missing) = self.take_cached_or_missing(ids);
-
-                let tracks = self.fetch_tracks(missing).await?.into_iter().map(Arc::new);
-
-                let track = existing
-                    .into_iter()
-                    .chain(tracks)
-                    .next()
-                    .context("server returned no track for a single-track request")?;
-
-                let track = self.track_cache.write().insert_new(track).clone();
-                if notify {
-                    self.send_response(Msg::Playlist(PLMsg::TrackNotify(track)));
-                } else {
-                    self.send_response(Msg::ForceRedraw);
-                }
+            TrackLoadRequest::Track(id) => {
+                return self.handle_library_single_track(id).await;
             }
             TrackLoadRequest::Pinned(ids) => {
                 let (existing, missing) = self.take_cached_or_missing(ids);
