@@ -847,7 +847,7 @@ impl Model {
                 );
             }
 
-            config_server.settings.com.socket_path = abs_path.to_owned();
+            config_server.settings.com.socket_path.clone_from(&abs_path);
         }
 
         if let Ok(State::Single(StateValue::Usize(align))) = self.app.state(&Id::ConfigEditor(
