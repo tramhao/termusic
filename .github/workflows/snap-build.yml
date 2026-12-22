@@ -1,0 +1,125 @@
+name: Snap Build
+
+on:
+  pull_request:
+    paths:
+      - 'snap/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/snap-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  wrapper-tests:
+    name: Wrapper tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run snap wrapper tests
+        run: ./snap/tests/wrapper-test.sh
+
+  build:
+    name: Pack (${{ matrix.arch }})
+    needs: wrapper-tests
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+        with:
+          # The snap version comes from git describe --tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cache Rust build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/snap-cargo
+            ${{ runner.temp }}/snap-rustup
+            ${{ runner.temp }}/snap-target
+          key: ${{ runner.os }}-${{ matrix.arch }}-snap-rust-${{ hashFiles('Cargo.lock', 'snap/snapcraft.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.arch }}-snap-rust-
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      # Ubuntu 26.04 matches the core26 base, so destructive mode builds on the
+      # host with the cached Cargo home, rustup toolchain and target directory.
+      - name: Pack snap
+        run: |
+          sudo env \
+            CARGO_HOME="$RUNNER_TEMP/snap-cargo" \
+            RUSTUP_HOME="$RUNNER_TEMP/snap-rustup" \
+            TERMUSIC_CARGO_TARGET_DIR="$RUNNER_TEMP/snap-target" \
+            snapcraft pack --destructive-mode
+
+      - name: Upload snap artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: termusic-snap-${{ matrix.arch }}
+          path: termusic_*.snap
+          if-no-files-found: error
+          retention-days: 14
+
+  post-pack:
+    name: Post-pack tests (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download snap artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: termusic-snap-${{ matrix.arch }}
+          path: snaps
+
+      - name: Install validation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+          # Needed on the host for the installed-snap check.
+          sudo snap install core26
+
+      - name: Validate snap metadata
+        run: |
+          snap=$(find snaps -maxdepth 1 -name '*.snap' -print -quit)
+          SNAP_FILE="$snap" ./snap/tests/smoke-test.sh
+
+      - name: Install and check the snap
+        run: |
+          snap=$(find snaps -maxdepth 1 -name '*.snap' -print -quit)
+          sudo env SNAP_FILE="$snap" ./snap/tests/smoke-test.sh --install
