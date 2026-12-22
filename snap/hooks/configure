@@ -1,0 +1,5 @@
+#!/bin/sh
+# Required for `snap set termusic log-level=...`: snapd only accepts
+# configuration for a snap that has a configure hook. The wrapper reads the
+# value at launch, so nothing needs to be generated here.
+set -eu

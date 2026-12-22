@@ -1,0 +1,59 @@
+#!/bin/sh
+# Wrapper for the termusic snap.
+#
+# Optional snap configuration:
+#   snap set termusic log-level=debug   # feeds RUST_LOG
+#
+# Remove it with:
+#   snap unset termusic log-level
+set -eu
+
+# termusic keeps its config, library database and playlists under dirs::config_dir().
+# The home interface does not grant access to hidden paths such as ~/.config, so keep
+# durable per-user state in $SNAP_USER_COMMON, which is per-user and shared across
+# revisions, and revision-local cache/temp in $SNAP_USER_DATA. $SNAP_DATA and
+# $SNAP_COMMON are root-owned system locations, not per-user application state.
+export XDG_CONFIG_HOME="$SNAP_USER_COMMON/config"
+export XDG_DATA_HOME="$SNAP_USER_COMMON/data"
+export XDG_CACHE_HOME="$SNAP_USER_DATA/cache"
+
+# termusic's TUI and server communicate over a Unix socket in std::env::temp_dir(),
+# and its default log files also live there. The snap's /tmp is shared by the snap,
+# so keep the socket and logs inside this user's revision data to avoid
+# /tmp/termusic.socket collisions when several users run the snap.
+export TMPDIR="$SNAP_USER_DATA/tmp"
+
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$TMPDIR"
+
+# snapd points HOME at the snap's per-revision data directory. Use the real
+# home instead so termusic's default music/podcast paths resolve to the user's
+# files, which are readable through the home interface.
+if [ -n "${SNAP_REAL_HOME:-}" ]; then
+    export HOME="$SNAP_REAL_HOME"
+fi
+
+# snapd gives the snap a private XDG_RUNTIME_DIR, so libpulse would look for
+# the sound server socket in the wrong place. Point it at the host socket (and
+# cookie) that the auto-connected audio-playback interface grants access to.
+pulse_socket=""
+for candidate in "/run/user/$(id -u)/pulse/native" /run/pulse/native; do
+    if [ -S "$candidate" ]; then
+        pulse_socket="$candidate"
+        break
+    fi
+done
+if [ -n "$pulse_socket" ]; then
+    export PULSE_SERVER="unix:$pulse_socket"
+    if [ -r "$HOME/.config/pulse/cookie" ]; then
+        export PULSE_COOKIE="$HOME/.config/pulse/cookie"
+    elif [ -r "$HOME/.pulse-cookie" ]; then
+        export PULSE_COOKIE="$HOME/.pulse-cookie"
+    fi
+fi
+
+log_level="$(snapctl get log-level 2>/dev/null || true)"
+if [ -n "$log_level" ]; then
+    export RUST_LOG="$log_level"
+fi
+
+exec "$SNAP/bin/termusic" "$@"

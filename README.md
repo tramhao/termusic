@@ -207,6 +207,60 @@ cargo install termusic termusic-server --locked
 cargo binstall termusic termusic-server
 ```
 
+#### Snap
+
+```bash
+sudo snap install termusic
+```
+
+The snap is strictly confined. Its configuration, library database and
+playlists live in `~/snap/termusic/common/config/termusic/`, and its logs in
+`~/snap/termusic/current/tmp/`.
+
+What the snap can access:
+
+- Read and write non-hidden files anywhere in your home directory, through the
+  automatically connected `home` interface. termusic needs this for your music
+  library, tag edits and podcast downloads. Hidden files and folders directly in
+  your home (`~/.ssh`, `~/.config`, `~/.bashrc`) are denied, but hidden folders
+  deeper down, such as a project's `.git`, are not.
+- Outbound network access, for podcasts, streams, and lyrics, cover and song
+  search; and accepting connections, used between the TUI and its server.
+- Audio playback through PulseAudio or PipeWire (no recording), and MPRIS
+  media controls on the session bus.
+- Removable media (`/media`, `/run/media`, `/mnt`) only after
+  `sudo snap connect termusic:removable-media`.
+
+Downloading tracks from YouTube, NetEase, Migu or KuGou needs `yt-dlp`, which
+the snap does not include, so it is not available in the snap.
+
+##### Private library
+
+To keep termusic away from the rest of your home directory, give it a library
+inside its own snap folder and disconnect `home`:
+
+```bash
+mkdir -p ~/snap/termusic/common/Music
+# Copy or move your music into ~/snap/termusic/common/Music, then start
+# termusic once and quit it, so that it writes its default configuration.
+sed -i \
+  -e "s|^music_dirs = .*|music_dirs = [\"$HOME/snap/termusic/common/Music\"]|" \
+  -e "s|^download_dir = .*|download_dir = \"$HOME/snap/termusic/common/Music/podcast\"|" \
+  ~/snap/termusic/common/config/termusic/server.toml
+sudo snap disconnect termusic:home
+```
+
+The disconnection survives snap updates. Tag edits and podcast downloads then
+only touch files in that folder. `sudo snap connect termusic:home` undoes it.
+
+The `.snap` files attached to GitHub releases carry signed build provenance.
+Verify one with:
+
+```bash
+gh attestation verify termusic_<version>_amd64.snap --repo tramhao/termusic \
+  --signer-workflow tramhao/termusic/.github/workflows/snap-release.yml
+```
+
 ### From Source
 
 ```bash

@@ -3,6 +3,13 @@
 *.diff
 # ignore custom cargo configuration, like changing linker
 .cargo
+
+# Snapcraft destructive-mode build outputs.
+/parts/
+/stage/
+/prime/
+/*.snap
+
 # VSCode relation configuration
 .vscode
 .cortexkit/
