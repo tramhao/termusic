@@ -99,13 +99,30 @@ pub fn get_app_new_database_path() -> Result<PathBuf> {
     Ok(db_path)
 }
 
+/// Expand `~` and `$VAR` / `${VAR}` in a path from the config.
+///
+/// `$XDG_MUSIC_DIR` and the `$XDG_*_HOME` variables are resolved through [`dirs`], so that they also
+/// work when not exported and fall back to the OS default. Other variables are read from the
+/// environment, unknown ones are left as-is.
+#[must_use]
+pub fn expand_path(path: &Path) -> PathBuf {
+    shellexpand::path::full_with_context_no_errors(path, dirs::home_dir, |var| match var {
+        "XDG_MUSIC_DIR" => dirs::audio_dir().or_else(|| dirs::home_dir().map(|h| h.join("Music"))),
+        "XDG_DATA_HOME" => dirs::data_dir(),
+        "XDG_CONFIG_HOME" => dirs::config_dir(),
+        "XDG_CACHE_HOME" => dirs::cache_dir(),
+        _ => std::env::var_os(var).map(PathBuf::from),
+    })
+    .into_owned()
+}
+
 /// Get the podcast directory resolved and created
 fn get_podcast_save_path(config: &ServerOverlay) -> Result<PathBuf> {
-    let full_path = shellexpand::path::tilde(&config.settings.podcast.download_dir);
+    let full_path = expand_path(&config.settings.podcast.download_dir);
     if !full_path.exists() {
         std::fs::create_dir_all(&full_path)?;
     }
-    Ok(full_path.into_owned())
+    Ok(full_path)
 }
 
 /// Get the download directory for the provided `pod_title` and create it if not existing

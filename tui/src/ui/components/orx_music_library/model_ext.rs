@@ -115,7 +115,7 @@ impl Model {
             .player
             .music_dirs
             .iter()
-            .map(|path| shellexpand::path::tilde(path).into_owned())
+            .map(|path| termusiclib::utils::expand_path(path))
             .collect::<Vec<_>>();
 
         for dir in dirs {
@@ -217,11 +217,11 @@ impl Model {
         let mut vec = Vec::new();
         let config_server = self.config_server.read();
         for dir in &config_server.settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir).into_owned();
+            let absolute_dir = termusiclib::utils::expand_path(dir);
             vec.push(absolute_dir);
         }
         if let Some(dir) = &config_server.music_dir_overwrite {
-            let absolute_dir = shellexpand::path::tilde(dir).into_owned();
+            let absolute_dir = termusiclib::utils::expand_path(dir);
             vec.push(absolute_dir);
         }
         if vec.is_empty() {
@@ -251,7 +251,7 @@ impl Model {
         let mut config_server = self.config_server.write();
 
         for dir in &config_server.settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
+            let absolute_dir = termusiclib::utils::expand_path(dir);
             if absolute_dir == path {
                 bail!("Same root already exists");
             }
@@ -272,7 +272,7 @@ impl Model {
 
         let mut vec = Vec::with_capacity(config_server.settings.player.music_dirs.len());
         for dir in &config_server.settings.player.music_dirs {
-            let absolute_dir = shellexpand::path::tilde(dir);
+            let absolute_dir = termusiclib::utils::expand_path(dir);
             if absolute_dir == path {
                 continue;
             }

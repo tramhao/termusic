@@ -559,7 +559,7 @@ impl Model {
         let mut full_path = String::new();
 
         if let Some(first_music_dir) = config.get_first_music_dir() {
-            full_path = shellexpand::path::tilde(first_music_dir)
+            full_path = termusiclib::utils::expand_path(first_music_dir)
                 .to_string_lossy()
                 .to_string();
         }
@@ -589,7 +589,7 @@ impl Model {
             .player
             .music_dirs
             .iter()
-            .map(|path| shellexpand::path::tilde(path).into_owned())
+            .map(|path| termusiclib::utils::expand_path(path))
             .collect::<Vec<_>>();
 
         for dir in dirs {

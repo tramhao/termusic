@@ -22,7 +22,9 @@
  * SOFTWARE.
  */
 use anyhow::Result;
-use termusiclib::config::v2::server::{Backend, ComProtocol, default_uds_socket_path};
+use termusiclib::config::v2::server::{
+    Backend, ComProtocol, DEFAULT_MUSIC_DIR, DEFAULT_PODCAST_DIR, default_uds_socket_path,
+};
 use termusiclib::config::v2::tui::theme::styles::{
     ColorTermusic, LoopModeDisplay, LoopModeDisplayBase,
 };
@@ -114,7 +116,7 @@ impl MusicDir {
             common_input_comp(&config_tui, " Root Music Directory:(use ; to separate) ")
                 .input_type(InputType::Text)
                 .placeholder(LineStatic::styled(
-                    "~/Music",
+                    DEFAULT_MUSIC_DIR,
                     Style::default().fg(config_tui
                         .settings
                         .theme
@@ -463,7 +465,7 @@ impl PodcastDir {
             common_input_comp(&config_tui, " Podcast Download Directory: ")
                 .input_type(InputType::Text)
                 .placeholder(LineStatic::styled(
-                    "~/Music/podcast",
+                    DEFAULT_PODCAST_DIR,
                     Style::default().fg(config_tui
                         .settings
                         .theme
