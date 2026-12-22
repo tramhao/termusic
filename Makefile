@@ -82,3 +82,11 @@ wininstall: winrelease winpost
 wintest: win winpost
 
 fulltest: all-backends-test post
+
+# Snap packaging tests. Runs all snap test scripts; the smoke test inspects the
+# newest .snap. For the installed runtime checks, run:
+#   sudo ./snap/tests/smoke-test.sh --install --tui
+snap-test:
+	./snap/tests/wrapper-test.sh
+	./snap/tests/smoke-test.sh
+	./snap/tests/audio-test.sh
