@@ -649,7 +649,7 @@ impl Model {
                 .split(';')
                 .map(PathBuf::from)
                 .filter(|p| {
-                    let absolute_dir = shellexpand::path::tilde(p);
+                    let absolute_dir = termusiclib::utils::expand_path(p);
                     absolute_dir.exists()
                 })
                 .collect();
@@ -696,9 +696,10 @@ impl Model {
         if let Ok(State::Single(StateValue::String(podcast_dir))) = self.app.state(
             &Id::ConfigEditor(IdConfigEditor::General(IdCEGeneral::PodcastDir)),
         ) {
-            let absolute_dir = shellexpand::path::tilde(&podcast_dir);
-            if absolute_dir.exists() {
-                config_server.settings.podcast.download_dir = absolute_dir.into_owned();
+            // only expand for the check, keep the variables in the saved value
+            let dir = PathBuf::from(podcast_dir);
+            if termusiclib::utils::expand_path(&dir).exists() {
+                config_server.settings.podcast.download_dir = dir;
             }
         }
         if let Ok(State::Single(StateValue::String(podcast_simul_download))) = self.app.state(
@@ -835,7 +836,7 @@ impl Model {
         if let Ok(State::Single(StateValue::String(podcast_dir))) = self.app.state(
             &Id::ConfigEditor(IdConfigEditor::General(IdCEGeneral::PlayerUDSPath)),
         ) {
-            let abs_path = shellexpand::path::tilde(&podcast_dir);
+            let abs_path = termusiclib::utils::expand_path(&PathBuf::from(podcast_dir));
 
             if !abs_path.has_root()
                 || abs_path.file_name().is_none()
@@ -846,7 +847,7 @@ impl Model {
                 );
             }
 
-            config_server.settings.com.socket_path = abs_path.into_owned();
+            config_server.settings.com.socket_path.clone_from(&abs_path);
         }
 
         if let Ok(State::Single(StateValue::Usize(align))) = self.app.state(&Id::ConfigEditor(

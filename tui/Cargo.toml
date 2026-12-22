@@ -36,7 +36,6 @@ colored.workspace = true
 lofty.workspace = true
 regex.workspace = true
 serde_json.workspace = true
-shellexpand.workspace = true
 shell-words.workspace = true
 sysinfo.workspace = true
 tuirealm.workspace = true

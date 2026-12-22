@@ -466,7 +466,7 @@ impl Library for LibraryService {
             music_dirs
                 .iter()
                 .flat_map(|dir| {
-                    walkdir::WalkDir::new(shellexpand::path::tilde(dir)).follow_links(true)
+                    walkdir::WalkDir::new(termusiclib::utils::expand_path(dir)).follow_links(true)
                 })
                 .filter_map(Result::ok)
                 .filter(|entry| is_playlist(entry.path()))

@@ -42,15 +42,14 @@ pub struct PodcastSettings {
     pub download_dir: PathBuf,
 }
 
-/// Get the default podcast dir, which uses OS-specific paths, or home/Music/podcast
+/// Default music directory as stored in the config, expanded on use by [`crate::utils::expand_path`]
+pub const DEFAULT_MUSIC_DIR: &str = "$XDG_MUSIC_DIR";
+/// Default podcast download directory as stored in the config
+pub const DEFAULT_PODCAST_DIR: &str = "$XDG_MUSIC_DIR/podcast";
+
+/// Get the default podcast dir
 fn default_podcast_dir() -> PathBuf {
-    dirs::audio_dir().map_or_else(
-        || PathBuf::from(shellexpand::tilde("~/Music").as_ref()),
-        |mut v| {
-            v.push("podcast");
-            v
-        },
-    )
+    PathBuf::from(DEFAULT_PODCAST_DIR)
 }
 
 impl Default for PodcastSettings {
@@ -399,11 +398,9 @@ pub struct PlayerSettings {
     pub startup_state: StartupState,
 }
 
-/// Get the default Music dir, which uses OS-specific paths, or home/Music
+/// Get the default Music dir
 fn default_music_dirs() -> MusicDirsOwned {
-    Vec::from([
-        dirs::audio_dir().unwrap_or_else(|| PathBuf::from(shellexpand::tilde("~/Music").as_ref()))
-    ])
+    Vec::from([PathBuf::from(DEFAULT_MUSIC_DIR)])
 }
 
 impl Default for PlayerSettings {
