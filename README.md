@@ -92,21 +92,19 @@ Note that using non-default features might increase the MSRV.
 
 All the packages here can be installed via various sources, for ease of install the `winget` package name is listed.
 
-|        Package name (winget)        |            Alternative Source             | Required | Build-time-only |      Feature       |                      Description                      |   MSRV   |
-| :---------------------------------: | :---------------------------------------: | :------: | :-------------: | :----------------: | :---------------------------------------------------: | :------: |
-|              `Git.Git`              |                                           |    X     |        X        |                    |                    version control                    |          |
-| `Microsoft.VisualStudio.BuildTools` |                                           |    X     |        X        |                    |           General Windows (C++) build tools           |          |
-|          `Google.Protobuf`          |                                           |    X     |        X        |                    | communication protocol between server and client(tui) |          |
-|              `yt-dlp`               |                                           |          |                 |                    |                 Download some tracks                  |          |
-|              `ffmpeg`               |                                           |          |                 |                    |             Post-Processing for `yt-dlp`              |          |
-|               unknown               |                                           |          |                 |       `mpv`        |                      MPV Backend                      |          |
-|               unknown               |                                           |          |                 |       `gst`        |                   Gstreamer Backend                   |          |
-|             unavailable             | [libopus official site][libopus-download] |    X     |                 |  `rusty-libopus`   |          Opus codec support in rusty backend          | `1.89.0` |
-|          *see list below*           |                                           |          |        X        | `rusty-soundtouch` |       Soundtouch requires linking to libstdc++        |          |
+|        Package name (winget)        | Alternative Source | Required | Build-time-only |      Feature       |                      Description                      |   MSRV   |
+| :---------------------------------: | :----------------: | :------: | :-------------: | :----------------: | :---------------------------------------------------: | :------: |
+|              `Git.Git`              |                    |    X     |        X        |                    |                    version control                    |          |
+| `Microsoft.VisualStudio.BuildTools` |                    |    X     |        X        |                    |           General Windows (C++) build tools           |          |
+|          `Google.Protobuf`          |                    |    X     |        X        |                    | communication protocol between server and client(tui) |          |
+|              `yt-dlp`               |                    |          |                 |                    |                 Download some tracks                  |          |
+|              `ffmpeg`               |                    |          |                 |                    |             Post-Processing for `yt-dlp`              |          |
+|               unknown               |                    |          |                 |       `mpv`        |                      MPV Backend                      |          |
+|               unknown               |                    |          |                 |       `gst`        |                   Gstreamer Backend                   |          |
+|            None(bundled)            |   None(bundled)    |    X     |                 |  `rusty-libopus`   |          Opus codec support in rusty backend          | `1.89.0` |
+|          *see list below*           |                    |          |        X        | `rusty-soundtouch` |       Soundtouch requires linking to libstdc++        |          |
 
 - See [MSVC Prerequisites: only the required components](https://rust-lang.github.io/rustup/installation/windows-msvc.html#installing-only-the-required-components-optional) for a minimal install
-
-[libopus-download]: <https://opus-codec.org/downloads/> "Needs to be manually compiled for windows"
 
 ##### Windows `rusty-soundtouch`
 
