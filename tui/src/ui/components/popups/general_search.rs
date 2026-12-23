@@ -229,23 +229,6 @@ impl GSTablePopup {
             config,
         }
     }
-
-    /// Check that the selected row is an actual database result, not a placeholder like "No matches".
-    ///
-    /// Only actual results have the file path column, see [`build_table`].
-    fn has_database_result_selected(&self) -> bool {
-        let State::Single(StateValue::Usize(index)) = self.component.state() else {
-            return false;
-        };
-
-        self.component
-            .query(Attribute::Content)
-            .as_ref()
-            .map(QueryResult::as_ref)
-            .and_then(AttrValueRef::as_table)
-            .and_then(|table| table.get(index))
-            .is_some_and(|line| line.get(3).is_some())
-    }
 }
 
 impl AppComponent<Msg, UserEvent> for GSTablePopup {
@@ -306,7 +289,7 @@ impl AppComponent<Msg, UserEvent> for GSTablePopup {
                         return Some(Msg::GeneralSearch(GSMsg::PopupClosePlaylistPlaySelected));
                     }
                     Source::Database => {
-                        return Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist));
+                        return Some(Msg::GeneralSearch(GSMsg::PopupDatabaseAddPlaylist));
                     }
                     Source::Episode => {
                         return Some(Msg::GeneralSearch(GSMsg::PopupCloseEpisodeAddPlaylist));
@@ -326,12 +309,7 @@ impl AppComponent<Msg, UserEvent> for GSTablePopup {
                     return Some(Msg::GeneralSearch(GSMsg::PopupCloseOkPlaylistLocate));
                 }
                 Source::Database => {
-                    let msg = if self.has_database_result_selected() {
-                        GSMsg::PopupCloseOkDatabaseAddPlaylist
-                    } else {
-                        GSMsg::PopupCloseCancel
-                    };
-                    return Some(Msg::GeneralSearch(msg));
+                    return Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist));
                 }
                 Source::Episode => {
                     return Some(Msg::GeneralSearch(GSMsg::PopupCloseOkEpisodeLocate));
@@ -781,20 +759,8 @@ mod tests {
 
         assert_eq!(
             press(&mut popup, Key::Enter),
-            Some(Msg::GeneralSearch(GSMsg::PopupCloseOkDatabaseAddPlaylist))
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist))
         );
-    }
-
-    #[test]
-    fn database_enter_should_only_close_without_result() {
-        let close = Some(Msg::GeneralSearch(GSMsg::PopupCloseCancel));
-
-        // initial "Loading..." table
-        let mut popup = popup(Source::Database);
-        assert_eq!(press(&mut popup, Key::Enter), close);
-
-        popup.attr(Attribute::Content, AttrValue::Table(empty_search_table()));
-        assert_eq!(press(&mut popup, Key::Enter), close);
     }
 
     #[test]
@@ -802,7 +768,7 @@ mod tests {
         let mut popup = popup_with_result(Source::Database);
         assert_eq!(
             press(&mut popup, Key::Char('l')),
-            Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist))
+            Some(Msg::GeneralSearch(GSMsg::PopupDatabaseAddPlaylist))
         );
         assert_eq!(
             press(&mut popup, Key::Esc),

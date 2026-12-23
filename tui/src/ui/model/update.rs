@@ -916,13 +916,16 @@ impl Model {
                 self.general_search_after_playlist_select();
                 let _ = self.umount_general_search();
             }
-            GSMsg::PopupCloseDatabaseAddPlaylist => {
+            GSMsg::PopupDatabaseAddPlaylist => {
                 if let Err(e) = self.general_search_after_database_add_playlist() {
                     self.mount_error_popup(e.context("add to playlist from database search"));
                 }
             }
-            GSMsg::PopupCloseOkDatabaseAddPlaylist => {
-                if let Err(e) = self.general_search_after_database_add_playlist() {
+            GSMsg::PopupCloseDatabaseAddPlaylist => {
+                // rows like "No matches" have no file path, only close the popup for those
+                if self.general_search_get_info(3).is_ok()
+                    && let Err(e) = self.general_search_after_database_add_playlist()
+                {
                     self.mount_error_popup(e.context("add to playlist from database search"));
                 }
                 let _ = self.umount_general_search();
