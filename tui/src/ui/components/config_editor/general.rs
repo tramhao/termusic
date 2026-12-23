@@ -1034,6 +1034,56 @@ impl AppComponent<Msg, UserEvent> for PlayerBackend {
     }
 }
 
+#[derive(Component)]
+pub struct PlayerVolumeStep {
+    component: Input,
+    config: SharedTuiSettings,
+}
+
+impl PlayerVolumeStep {
+    pub fn new(config: CombinedSettings) -> Self {
+        let component = {
+            let config_tui = config.tui.read();
+            common_input_comp(&config_tui, " Player Volume Step: ")
+                .input_type(InputType::UnsignedInteger)
+                .placeholder(LineStatic::styled(
+                    "between 1 - 100",
+                    Style::default().fg(config_tui
+                        .settings
+                        .theme
+                        .get_color_from_theme(ColorTermusic::LightBlack)),
+                ))
+                .value(
+                    config
+                        .server
+                        .read()
+                        .settings
+                        .player
+                        .volume_step
+                        .get()
+                        .to_string(),
+                )
+        };
+
+        Self {
+            component,
+            config: config.tui,
+        }
+    }
+}
+
+impl AppComponent<Msg, UserEvent> for PlayerVolumeStep {
+    fn on(&mut self, ev: &Event<UserEvent>) -> Option<Msg> {
+        handle_input_ev(
+            &mut self.component,
+            ev,
+            &self.config.read().settings.keys,
+            Msg::ConfigEditor(ConfigEditorMsg::General(KFMsg::Next)),
+            Msg::ConfigEditor(ConfigEditorMsg::General(KFMsg::Previous)),
+        )
+    }
+}
+
 /// Validates the full `previous_track_threshold` input (must be 0–10).
 fn threshold_valid(s: &str) -> bool {
     if let Ok(v) = s.parse::<u8>() {
@@ -1284,6 +1334,12 @@ impl Model {
             Vec::new(),
         )?;
 
+        self.app.remount(
+            Id::ConfigEditor(IdConfigEditor::General(IdCEGeneral::PlayerVolumeStep)),
+            Box::new(PlayerVolumeStep::new(self.get_combined_settings())),
+            Vec::new(),
+        )?;
+
         Ok(())
     }
 
@@ -1367,6 +1423,10 @@ impl Model {
 
         self.app.umount(&Id::ConfigEditor(IdConfigEditor::General(
             IdCEGeneral::ExtraYtdlpArgs,
+        )))?;
+
+        self.app.umount(&Id::ConfigEditor(IdConfigEditor::General(
+            IdCEGeneral::PlayerVolumeStep,
         )))?;
 
         Ok(())

@@ -30,7 +30,7 @@ use include_dir::DirEntry;
 use termusiclib::THEME_DIR;
 use termusiclib::config::v2::server::{
     Backend, ComProtocol, PositionYesNo, PositionYesNoLower, PreviousTrackThreshold,
-    RememberLastPosition,
+    RememberLastPosition, VolumeStep,
 };
 use termusiclib::config::v2::tui::Alignment as XywhAlign;
 use termusiclib::config::v2::tui::theme::ThemeColors;
@@ -861,6 +861,16 @@ impl Model {
                 _ => unreachable!(),
             };
             config_server.settings.player.backend = backend;
+        }
+
+        if let Ok(State::Single(StateValue::String(volume_step))) = self.app.state(
+            &Id::ConfigEditor(IdConfigEditor::General(IdCEGeneral::PlayerVolumeStep)),
+        ) && let Ok(volume_step) = volume_step.parse::<u8>()
+        {
+            match VolumeStep::try_from(volume_step) {
+                Ok(v) => config_server.settings.player.volume_step = v,
+                Err(err) => bail!(err),
+            }
         }
 
         if let Ok(State::Single(StateValue::String(extra_ytdlp_args))) = self.app.state(

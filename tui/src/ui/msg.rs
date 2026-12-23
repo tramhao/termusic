@@ -429,6 +429,7 @@ pub const GENERAL_FOCUS_ORDER: &[IdCEGeneral] = &[
     IdCEGeneral::PlayerProtocol,
     IdCEGeneral::PlayerUDSPath,
     IdCEGeneral::PlayerBackend,
+    IdCEGeneral::PlayerVolumeStep,
     IdCEGeneral::ExtraYtdlpArgs,
 ];
 
