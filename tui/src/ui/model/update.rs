@@ -921,6 +921,12 @@ impl Model {
                     self.mount_error_popup(e.context("add to playlist from database search"));
                 }
             }
+            GSMsg::PopupCloseOkDatabaseAddPlaylist => {
+                if let Err(e) = self.general_search_after_database_add_playlist() {
+                    self.mount_error_popup(e.context("add to playlist from database search"));
+                }
+                let _ = self.umount_general_search();
+            }
             GSMsg::PopupCloseEpisodeAddPlaylist => {
                 if let Err(e) = self.general_search_after_episode_add_playlist() {
                     self.mount_error_popup(e.context("add to playlist from episode search"));

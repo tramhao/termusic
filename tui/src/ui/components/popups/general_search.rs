@@ -194,7 +194,7 @@ impl GSTablePopup {
             config_r.settings.keys.library_keys.load_track
         );
         let title_database = format!(
-            " Results: ({}: load to playlist) ",
+            " Results: (Enter: load & close/{}: load to playlist) ",
             config_r.settings.keys.library_keys.load_track
         );
         let title_episode = format!(
@@ -228,6 +228,23 @@ impl GSTablePopup {
             source,
             config,
         }
+    }
+
+    /// Check that the selected row is an actual database result, not a placeholder like "No matches".
+    ///
+    /// Only actual results have the file path column, see [`build_table`].
+    fn has_database_result_selected(&self) -> bool {
+        let State::Single(StateValue::Usize(index)) = self.component.state() else {
+            return false;
+        };
+
+        self.component
+            .query(Attribute::Content)
+            .as_ref()
+            .map(QueryResult::as_ref)
+            .and_then(AttrValueRef::as_table)
+            .and_then(|table| table.get(index))
+            .is_some_and(|line| line.get(3).is_some())
     }
 }
 
@@ -308,7 +325,14 @@ impl AppComponent<Msg, UserEvent> for GSTablePopup {
                 Source::Playlist => {
                     return Some(Msg::GeneralSearch(GSMsg::PopupCloseOkPlaylistLocate));
                 }
-                Source::Database => return Some(Msg::GeneralSearch(GSMsg::PopupCloseCancel)),
+                Source::Database => {
+                    let msg = if self.has_database_result_selected() {
+                        GSMsg::PopupCloseOkDatabaseAddPlaylist
+                    } else {
+                        GSMsg::PopupCloseCancel
+                    };
+                    return Some(Msg::GeneralSearch(msg));
+                }
                 Source::Episode => {
                     return Some(Msg::GeneralSearch(GSMsg::PopupCloseOkEpisodeLocate));
                 }
@@ -727,4 +751,68 @@ pub fn build_table<T: Matchable, I: Iterator<Item = T>>(
             ));
     }
     table.build()
+}
+
+#[cfg(test)]
+mod tests {
+    use termusiclib::config::new_shared_tui_settings;
+
+    use super::*;
+
+    fn popup(source: Source) -> GSTablePopup {
+        GSTablePopup::new(source, new_shared_tui_settings(TuiOverlay::default()))
+    }
+
+    fn popup_with_result(source: Source) -> GSTablePopup {
+        let mut popup = popup(source);
+        let track = Track::new_radio("https://example.com").unwrap();
+        let table = build_table(std::iter::once(track), &popup.config);
+        popup.attr(Attribute::Content, AttrValue::Table(table));
+        popup
+    }
+
+    fn press(popup: &mut GSTablePopup, key: Key) -> Option<Msg> {
+        popup.on(&Event::Keyboard(KeyEvent::from(key)))
+    }
+
+    #[test]
+    fn database_enter_should_add_to_playlist_and_close() {
+        let mut popup = popup_with_result(Source::Database);
+
+        assert_eq!(
+            press(&mut popup, Key::Enter),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseOkDatabaseAddPlaylist))
+        );
+    }
+
+    #[test]
+    fn database_enter_should_only_close_without_result() {
+        let close = Some(Msg::GeneralSearch(GSMsg::PopupCloseCancel));
+
+        // initial "Loading..." table
+        let mut popup = popup(Source::Database);
+        assert_eq!(press(&mut popup, Key::Enter), close);
+
+        popup.attr(Attribute::Content, AttrValue::Table(empty_search_table()));
+        assert_eq!(press(&mut popup, Key::Enter), close);
+    }
+
+    #[test]
+    fn other_keys_and_sources_should_be_unaffected() {
+        let mut popup = popup_with_result(Source::Database);
+        assert_eq!(
+            press(&mut popup, Key::Char('l')),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist))
+        );
+        assert_eq!(
+            press(&mut popup, Key::Esc),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseCancel))
+        );
+
+        let mut popup = popup_with_result(Source::Playlist);
+        assert_eq!(
+            press(&mut popup, Key::Enter),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseOkPlaylistLocate))
+        );
+    }
 }
