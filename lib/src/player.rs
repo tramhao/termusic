@@ -894,6 +894,8 @@ pub mod playlist_helpers {
                     path: value.as_pathbuf().to_string_lossy().into_owned(),
                     album: value.album.map_or_else(String::new, |album| album.title),
                     genre: value.genre.unwrap_or_default(),
+                    disc_number: value.disc_number,
+                    track_number: value.track_number,
                     added_at: timestamp(value.added_at),
                     last_played_at: timestamp(value.last_played_at),
                 })),
@@ -924,6 +926,8 @@ pub mod playlist_helpers {
                     path: value.as_pathbuf(),
                     album: value.album.map(|album| album.title),
                     genre: value.genre,
+                    disc_number: value.disc_number,
+                    track_number: value.track_number,
                     added_at: timestamp(value.added_at),
                     last_played_at: timestamp(value.last_played_at),
                     file_type: None,
@@ -952,6 +956,8 @@ pub mod playlist_helpers {
                     path: track.path().to_string_lossy().into_owned(),
                     album: track.album().unwrap_or_default().to_owned(),
                     genre: track.genre().unwrap_or_default().to_owned(),
+                    disc_number: track.disc_number(),
+                    track_number: track.track_number(),
                     added_at: track.added_at().map(Into::into),
                     last_played_at: track.last_played_at().map(Into::into),
                 }),
@@ -1005,6 +1011,8 @@ pub mod playlist_helpers {
                         path,
                         album: (!track.album.is_empty()).then_some(track.album),
                         genre: (!track.genre.is_empty()).then_some(track.genre),
+                        disc_number: track.disc_number,
+                        track_number: track.track_number,
                         added_at: track
                             .added_at
                             .map(SystemTime::try_from)

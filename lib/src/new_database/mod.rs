@@ -93,7 +93,7 @@ impl Database {
 
     /// Scan the given path recursively, limited to [`ServerOverlay::get_library_scan_depth`].
     ///
-    /// If `replace_metadata` is `false` then paths that already exist in the database will not be updated.
+    /// If `replace_metadata` is `false`, only fill newly introduced tags for existing tracks.
     ///
     /// Waits for a permit before starting another worker.
     pub fn scan_path(
@@ -179,15 +179,37 @@ impl Database {
         for record in walker {
             let path = record.path();
 
-            // skip existing paths, if no full scan is requested
             if !replace_metadata {
-                match track_ops::track_exists(&db.conn.lock(), path) {
-                    Ok(true) => continue,
+                let state = track_ops::track_scan_state(&db.conn.lock(), path);
+                match state {
+                    Ok(Some((_, true))) => continue,
+                    Ok(Some((id, false))) => {
+                        let options = MetadataOptions {
+                            disc_number: true,
+                            track_number: true,
+                            ..Default::default()
+                        };
+                        let result = parse_metadata_from_file(path, options).and_then(|tags| {
+                            track_ops::backfill_track_numbers(
+                                &db.conn.lock(),
+                                id,
+                                tags.disc_number,
+                                tags.track_number,
+                            )
+                        });
+                        match result {
+                            Ok(()) => created_updated += 1,
+                            Err(err) => {
+                                warn!("Error filling track numbers for {path:#?}: {err:#?}");
+                            }
+                        }
+                        continue;
+                    }
                     Err(err) => {
                         warn!("Error checking if {path:#?} exists: {err:#?}");
                         continue;
                     }
-                    Ok(false) => (),
+                    Ok(None) => (),
                 }
             }
 
@@ -203,6 +225,8 @@ impl Database {
                     title: true,
                     duration: true,
                     genre: true,
+                    disc_number: true,
+                    track_number: true,
                     ..Default::default()
                 },
             ) {

@@ -75,6 +75,8 @@ pub struct TrackRead {
 
     // Data on `tracks_metadata`
     pub title: Option<String>,
+    pub disc_number: Option<u32>,
+    pub track_number: Option<u32>,
     pub genre: Option<String>,
     pub artist_display: Option<String>,
 
@@ -136,6 +138,7 @@ pub fn get_all_tracks(conn: &Connection, order: RowOrdering) -> Result<Vec<Track
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id = tracks_metadata.track
@@ -251,6 +254,7 @@ pub fn get_tracks_from_album(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -276,6 +280,29 @@ pub fn get_tracks_from_album(
     Ok(result)
 }
 
+/// Return one album in disc and track order. Missing disc tags mean disc one;
+/// unnumbered tracks follow numbered tracks on the same disc.
+pub fn get_album_tracks_in_play_order(
+    conn: &Connection,
+    album_title: &str,
+    album_artist: &str,
+) -> Result<Vec<TrackRead>> {
+    let mut tracks = get_tracks_from_album(conn, album_title, album_artist, RowOrdering::IdAsc)?;
+    let position = |t: &TrackRead| {
+        (
+            t.disc_number.unwrap_or(1),
+            t.track_number.is_none(),
+            t.track_number,
+        )
+    };
+    tracks.sort_by(|a, b| {
+        position(a)
+            .cmp(&position(b))
+            .then_with(|| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()))
+    });
+    Ok(tracks)
+}
+
 /// Get all tracks associated with the given artist.
 ///
 /// # Panics
@@ -292,6 +319,7 @@ pub fn get_tracks_from_artist(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -340,6 +368,7 @@ pub fn get_tracks_from_genre(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         INNER JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -381,6 +410,7 @@ pub fn get_tracks_from_directory(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id = tracks_metadata.track
@@ -419,6 +449,7 @@ pub fn get_tracks_from_genre_like(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         INNER JOIN tracks_metadata ON tracks.id = tracks_metadata.track
@@ -457,6 +488,7 @@ pub fn get_track_from_path(conn: &Connection, path: &Path) -> Result<TrackRead> 
             tracks.id AS track_id, tracks.file_dir, tracks.file_stem, tracks.file_ext, tracks.duration, tracks.last_position,
             tracks.added_at, tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         INNER JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -556,33 +588,58 @@ fn common_row_to_trackread(conn: &Connection, row: &Row<'_>) -> TrackRead {
         album,
         title,
         genre,
+        disc_number: row.get("disc_number").unwrap(),
+        track_number: row.get("track_number").unwrap(),
         artist_display,
         artists,
     }
 }
 
-/// Check if a entry for the given `track` exists.
-///
-/// # Panics
-///
-/// If sqlite somehow does not return what is expected.
+/// Check if an entry for the given `track` exists.
 pub fn track_exists(conn: &Connection, track: &Path) -> Result<bool> {
+    Ok(track_scan_state(conn, track)?.is_some())
+}
+
+/// Return the track ID and whether its disc and track tags have already been scanned.
+pub(super) fn track_scan_state(conn: &Connection, track: &Path) -> Result<Option<(Integer, bool)>> {
     let (file_dir, file_stem, file_ext) = path_to_db_comp(track)?;
     let file_dir = file_dir.to_string_lossy();
     let file_stem = file_stem.to_string_lossy();
     let file_ext = file_ext.to_string_lossy();
 
-    let mut stmt = conn.prepare(indoc!{"
-        SELECT tracks.id
+    let mut stmt = conn.prepare_cached(indoc!{"
+        SELECT tracks.id, COALESCE(tracks_metadata.numbers_scanned, 0)
         FROM tracks
+        LEFT JOIN tracks_metadata ON tracks.id = tracks_metadata.track
         WHERE tracks.file_dir=:file_dir AND tracks.file_stem=:file_stem AND tracks.file_ext=:file_ext;
     "})?;
 
-    let exists = stmt.exists(
-        named_params! {":file_dir": file_dir, ":file_stem": file_stem, ":file_ext": file_ext},
-    )?;
+    Ok(stmt
+        .query_row(
+            named_params! {":file_dir": file_dir, ":file_stem": file_stem, ":file_ext": file_ext},
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
 
-    Ok(exists)
+/// Fill just the new tags on an incremental scan, leaving existing metadata intact.
+pub(super) fn backfill_track_numbers(
+    conn: &Connection,
+    id: Integer,
+    disc: Option<u32>,
+    track: Option<u32>,
+) -> Result<()> {
+    conn.execute(
+        indoc! {"
+            INSERT INTO tracks_metadata (track, disc_number, track_number, numbers_scanned)
+            VALUES (?1, ?2, ?3, 1)
+            ON CONFLICT(track) DO UPDATE SET disc_number=excluded.disc_number,
+                track_number=excluded.track_number, numbers_scanned=1
+            WHERE numbers_scanned=0;
+        "},
+        (id, disc, track),
+    )?;
+    Ok(())
 }
 
 /// Get all genres that are currently in the database.
@@ -742,10 +799,10 @@ mod tests {
             track_ops::{
                 AlbumRead, ArtistRead, RowOrdering, TrackRead, all_distinct_directories,
                 all_distinct_genres, count_all_track_artist_mapping,
-                delete_tracks_artists_mapping_for, get_all_artists_for_track, get_all_tracks,
-                get_last_position, get_track_from_path, get_tracks_from_album,
-                get_tracks_from_artist, get_tracks_from_directory, get_tracks_from_genre,
-                get_tracks_from_genre_like, set_last_position, track_exists,
+                delete_tracks_artists_mapping_for, get_album_tracks_in_play_order,
+                get_all_artists_for_track, get_all_tracks, get_last_position, get_track_from_path,
+                get_tracks_from_album, get_tracks_from_artist, get_tracks_from_directory,
+                get_tracks_from_genre, get_tracks_from_genre_like, set_last_position, track_exists,
             },
         },
         track::TrackMetadata,
@@ -771,6 +828,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA feat. ArtistB"),
             artists: vec![
                 Either::Left(ArtistInsertable { artist: "ArtistA" }.into()),
@@ -811,6 +870,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: Some(2),
+            track_number: Some(11),
             artist_display: Some("ArtistA"),
             artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
         };
@@ -840,6 +901,8 @@ mod tests {
                 }),
                 title: Some("file test".to_string()),
                 genre: None,
+                disc_number: Some(2),
+                track_number: Some(11),
                 artist_display: Some("ArtistA".to_string()),
                 artists: vec![ArtistRead {
                     id: 1,
@@ -869,6 +932,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA"),
             artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
         };
@@ -906,6 +971,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA"),
             artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
         };
@@ -1003,6 +1070,72 @@ mod tests {
         let res: Vec<String> = res.into_iter().map(|v| v.title.unwrap()).collect();
 
         assert_eq!(&res, &["FileA1", "FileA2"]);
+    }
+
+    #[test]
+    fn album_sort_by_disc_then_track_with_natural_path_ties() {
+        let db = gen_database();
+        let conn = db.get_connection();
+        for (name, disc_number, track_number) in [
+            ("a", Some(2), Some(1)),
+            ("missing10", None, None),
+            ("missing2", Some(1), None),
+            ("b", None, Some(10)),
+            ("z10", Some(1), Some(2)),
+            ("z2", None, Some(2)),
+        ] {
+            let metadata = TrackMetadata {
+                album: Some("Album".into()),
+                album_artist: Some("Artist".into()),
+                disc_number,
+                track_number,
+                ..Default::default()
+            };
+            let path = test_path(Path::new("/music")).join(format!("{name}.mp3"));
+            TrackInsertable::try_from_track(&path, &metadata)
+                .unwrap()
+                .try_insert_or_update(&conn)
+                .unwrap();
+        }
+
+        let tracks = get_album_tracks_in_play_order(&conn, "Album", "Artist").unwrap();
+        let names: Vec<_> = tracks
+            .iter()
+            .map(|t| t.file_stem.to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["z2", "z10", "b", "missing2", "missing10", "a"]);
+    }
+
+    #[test]
+    fn library_track_round_trip_preserves_number_presence() {
+        use crate::{player::protobuf::library, track::Track};
+        use prost::Message;
+
+        let db = gen_database();
+        let conn = db.get_connection();
+        let path = test_path(Path::new("/music/song.mp3"));
+        for (disc_number, track_number) in [(Some(2), Some(11)), (None, Some(0)), (None, None)] {
+            let metadata = TrackMetadata {
+                disc_number,
+                track_number,
+                ..Default::default()
+            };
+            TrackInsertable::try_from_track(&path, &metadata)
+                .unwrap()
+                .try_insert_or_update(&conn)
+                .unwrap();
+
+            let row = get_track_from_path(&conn, &path).unwrap();
+            let loaded = Track::from(row.clone());
+            for message in [library::Track::from(row), library::Track::from(loaded)] {
+                let wire = message.encode_to_vec();
+                let decoded = library::Track::decode(wire.as_slice()).unwrap();
+                let track = Track::try_from(decoded).unwrap();
+                let data = track.as_track().unwrap();
+                assert_eq!(data.disc_number(), disc_number);
+                assert_eq!(data.track_number(), track_number);
+            }
+        }
     }
 
     #[test]
@@ -1359,6 +1492,8 @@ mod tests {
             album: None,
             title: None,
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: None,
             artists: Vec::new(),
         };

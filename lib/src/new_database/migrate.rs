@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, TransactionBehavior, named_params};
 
 /// The Current Database schema version this application is meant to run against
-pub(super) const DB_VERSION: u32 = 2;
+pub(super) const DB_VERSION: u32 = 3;
 
 /// Helper function to get the `user_version` with a single function call.
 #[inline]
@@ -59,6 +59,12 @@ fn apply_migrations(conn: &Connection, mut user_version: u32) -> Result<()> {
 
     if user_version == 1 {
         user_version = apply_version_2(conn)?;
+    }
+
+    if user_version == 2 {
+        conn.execute_batch(include_str!("./migrations/003.sql"))
+            .context("Database version 3 migration failed")?;
+        set_user_version(conn, 3)?;
     }
 
     set_last_updated_at(conn)?;
@@ -310,6 +316,45 @@ mod tests {
         assert_eq!(get_all_schemas(&conn), original_schema);
         assert_eq!(get_all_config_data(&conn), original_metadata);
         assert_migrated_track(&conn);
+    }
+
+    #[test]
+    fn version_two_track_gets_numbers_on_incremental_scan_without_replacing_metadata() {
+        use crate::new_database::track_ops::get_track_from_path;
+        use id3::TagLike;
+
+        let dir = TempDir::new();
+        let path = dir.path().join("example.mp3");
+        let mut tag = id3::Tag::new();
+        tag.set_disc(2);
+        tag.set_track(7);
+        tag.write_to(std::fs::File::create(&path).unwrap(), id3::Version::Id3v24)
+            .unwrap();
+
+        let conn = gen_database_raw();
+        version_one(&conn);
+        apply_version_2(&conn).unwrap();
+        conn.execute(
+            "UPDATE tracks SET file_dir = ?1 WHERE id = 42",
+            [dir.path().to_str().unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tracks_metadata(track, title) VALUES (42, 'original')",
+            [],
+        )
+        .unwrap();
+
+        let db = Database::new_from_connection(conn).unwrap();
+        let before = get_track_from_path(&db.get_connection(), &path).unwrap();
+        assert_eq!((before.disc_number, before.track_number), (None, None));
+
+        let walker = walkdir::WalkDir::new(&path).into_iter().map(Result::unwrap);
+        Database::process_iter(walker, &db, &path, false, &[]);
+        let after = get_track_from_path(&db.get_connection(), &path).unwrap();
+        assert_eq!((after.disc_number, after.track_number), (Some(2), Some(7)));
+        assert_eq!(after.title.as_deref(), Some("original"));
+        assert_eq!(after.id, 42);
     }
 
     #[test]
