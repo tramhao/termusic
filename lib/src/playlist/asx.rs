@@ -1,9 +1,8 @@
 use anyhow::Result;
 use quick_xml::Reader;
-use quick_xml::escape::unescape;
 use quick_xml::events::Event;
 
-use super::PlaylistValue;
+use super::{PlaylistValue, push_xml_text, unescape_or_keep};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ASXItem {
@@ -65,8 +64,9 @@ pub fn decode(content: &str) -> Result<Vec<ASXItem>> {
     let mut item = PrivateItem::default();
 
     let mut reader = Reader::from_str(content);
-    reader.config_mut().trim_text(true);
     let mut xml_stack = Vec::with_capacity(3);
+    // all text since the last start / end tag
+    let mut text = String::new();
     let mut buf = Vec::new();
     let decoder = reader.decoder();
     loop {
@@ -81,7 +81,7 @@ pub fn decode(content: &str) -> Result<Vec<ASXItem>> {
                     let key = decoder.decode(a.key.as_ref())?.to_lowercase();
                     let value = decoder.decode(&a.value)?;
                     if path == "asx/entry/ref" && key == "href" && item.ref_href.is_none() {
-                        let mut p_value = PlaylistValue::try_from_str(&value)?;
+                        let mut p_value = PlaylistValue::try_from_str(&unescape_or_keep(&value))?;
                         p_value.file_url_to_path()?;
                         item.ref_href.replace(p_value);
                     }
@@ -91,6 +91,7 @@ pub fn decode(content: &str) -> Result<Vec<ASXItem>> {
             }
             Ok(Event::Start(ref e)) => {
                 xml_stack.push(decoder.decode(e.name().as_ref())?.to_lowercase());
+                text.clear();
 
                 let path = xml_stack.join("/");
                 for a in e.attributes() {
@@ -98,7 +99,7 @@ pub fn decode(content: &str) -> Result<Vec<ASXItem>> {
                     let key = decoder.decode(a.key.as_ref())?.to_lowercase();
                     let value = decoder.decode(&a.value)?;
                     if path == "asx/entry/ref" && key == "href" && item.ref_href.is_none() {
-                        let mut p_value = PlaylistValue::try_from_str(&value)?;
+                        let mut p_value = PlaylistValue::try_from_str(&unescape_or_keep(&value))?;
                         p_value.file_url_to_path()?;
                         item.ref_href.replace(p_value);
                     }
@@ -106,6 +107,12 @@ pub fn decode(content: &str) -> Result<Vec<ASXItem>> {
             }
             Ok(Event::End(_)) => {
                 let path = xml_stack.join("/");
+                let value = text.trim();
+                if path == "asx/entry/title" && item.title.is_none() && !value.is_empty() {
+                    item.title.replace(value.to_string());
+                }
+                text.clear();
+
                 if path == "asx/entry"
                     && let Some(transformed) = item.try_into_xspf_item_and_reset()
                 {
@@ -114,13 +121,8 @@ pub fn decode(content: &str) -> Result<Vec<ASXItem>> {
                 // no else case, as log errors have already been issued
                 xml_stack.pop();
             }
-            Ok(Event::Text(e)) => {
-                let path = xml_stack.join("/");
-
-                if path == "asx/entry/title" && item.title.is_none() {
-                    item.title
-                        .replace(unescape(&decoder.decode(&e)?)?.to_string());
-                }
+            Ok(ref e @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) => {
+                push_xml_text(&mut text, e, decoder)?;
             }
             Ok(Event::Eof) => break,
             Err(e) => {
@@ -186,5 +188,32 @@ mod tests {
 </asx>"#;
         let items = decode(s).unwrap();
         assert_eq!(items.len(), 0);
+    }
+
+    #[test]
+    fn should_resolve_references() {
+        let s = r#"<asx version="3.0">
+  <entry>
+    <title>Rock &amp; Roll</title>
+    <ref href="http://this.is.an.example/?id=1&amp;format=mp3"/>
+  </entry>
+  <entry>
+    <title>&#1052;&#1080;&#1088;</title>
+    <ref href="http://this.is.an.example/?id=2&format=mp3"></ref>
+  </entry>
+</asx>"#;
+        let items = decode(s).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].title, "Rock & Roll");
+        assert_eq!(
+            items[0].location.to_string(),
+            "http://this.is.an.example/?id=1&format=mp3"
+        );
+        assert_eq!(items[1].title, "\u{41c}\u{438}\u{440}");
+        // a "&" that should have been escaped is kept
+        assert_eq!(
+            items[1].location.to_string(),
+            "http://this.is.an.example/?id=2&format=mp3"
+        );
     }
 }
