@@ -1,4 +1,8 @@
-use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    num::NonZeroUsize,
+    sync::Arc,
+};
 
 use lru::LruCache;
 use parking_lot::RwLock;
@@ -18,6 +22,13 @@ pub const PINNED_TRACKS_LOAD: NonZeroUsize = NonZeroUsize::new(10).expect("Const
 
 pub type SharedTrackCache = Arc<RwLock<TrackCache>>;
 
+/// An entry for the in-flight cache.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InFlightEntry {
+    /// Determines whether a [`Msg::ForceRedraw`](crate::ui::msg::Msg::ForceRedraw) or [`PLMsg::TrackNotify`](crate::ui::msg::PLMsg::TrackNotify) will be sent.
+    pub notify: bool,
+}
+
 /// Cache for [`Track`]s, with the key being [`TrackId`].
 ///
 /// It has `pinned` tracks, which are likely to be required very soon (like next track) and less important tracks.
@@ -30,6 +41,10 @@ pub struct TrackCache {
     /// Sender for commands to load tracks from the server.
     /// This needs to be weak, as otherwise there is a circular reference and will keep the TUI from exiting.
     tx: TuiCmdSenderWeak,
+
+    /// Cache to track in-flight requests for tracks that are currently being fetched from the server.
+    /// To reduce channel and RPC spam.
+    in_flight: HashMap<TrackId, InFlightEntry>,
 }
 
 impl TrackCache {
@@ -42,8 +57,14 @@ impl TrackCache {
     pub fn new(tx: TuiCmdSenderWeak) -> Self {
         let pinned = HashMap::with_capacity(Self::PINNED_TRACKS_SIZE.get());
         let lru = LruCache::new(Self::MIN_CACHE_SIZE);
+        let in_flight = HashMap::new();
 
-        Self { pinned, lru, tx }
+        Self {
+            pinned,
+            lru,
+            tx,
+            in_flight,
+        }
     }
 
     /// Create a new Cache which can be shared.
@@ -76,32 +97,44 @@ impl TrackCache {
 
     /// Try to get a cached track for the given [`TrackId`].
     /// If none exists, [`None`] is returned, and the actor will fetch it in the background.
-    /// Once fetched, a [`Msg::ForceRedraw`](crate::ui::msg::Msg::ForceRedraw) will be send.
-    pub fn try_get_track(&mut self, id: &TrackId) -> Option<Arc<Track>> {
+    ///
+    /// This function de-duplicates requests and does not send another request while that [`TrackId`] is still in-flight.
+    ///
+    /// Once fetched, depending on `notify`, a [`Msg::ForceRedraw`](crate::ui::msg::Msg::ForceRedraw) or [`PLMsg::TrackNotify`](crate::ui::msg::PLMsg::TrackNotify) will be sent.
+    fn try_get_track_internal(&mut self, id: &TrackId, notify: bool) -> Option<Arc<Track>> {
         if let Some(val) = self.try_get_cached(id) {
             return Some(val);
         }
 
-        let _ = self.try_send(TuiCmd::Library(LibraryCmd::GetTracks(
-            TrackLoadRequest::Track(id.clone(), false),
-        )));
+        // Only send a new request if this track is not already in-flight.
+        match self.in_flight.entry(id.clone()) {
+            Entry::Occupied(mut entry) => {
+                entry.get_mut().notify |= notify;
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(InFlightEntry { notify });
+
+                let _ = self.try_send(TuiCmd::Library(LibraryCmd::GetTracks(
+                    TrackLoadRequest::Track(id.clone()),
+                )));
+            }
+        }
 
         None
     }
 
     /// Try to get a cached track for the given [`TrackId`].
     /// If none exists, [`None`] is returned, and the actor will fetch it in the background.
+    /// Once fetched, a [`Msg::ForceRedraw`](crate::ui::msg::Msg::ForceRedraw) will be send.
+    pub fn try_get_track(&mut self, id: &TrackId) -> Option<Arc<Track>> {
+        self.try_get_track_internal(id, false)
+    }
+
+    /// Try to get a cached track for the given [`TrackId`].
+    /// If none exists, [`None`] is returned, and the actor will fetch it in the background.
     /// Once fetched, a [`Msg::Playlist`](crate::ui::msg::Msg::Playlist) with [`PLMsg::TrackNotify`](crate::ui::msg::PLMsg::TrackNotify) will be send.
     pub fn try_get_track_notify(&mut self, id: &TrackId) -> Option<Arc<Track>> {
-        if let Some(val) = self.try_get_cached(id) {
-            return Some(val);
-        }
-
-        let _ = self.try_send(TuiCmd::Library(LibraryCmd::GetTracks(
-            TrackLoadRequest::Track(id.clone(), true),
-        )));
-
-        None
+        self.try_get_track_internal(id, true)
     }
 
     /// Try to get a cached track for the given [`TrackId`].
@@ -131,15 +164,25 @@ impl TrackCache {
         let _ = self.pinned.remove(id);
     }
 
-    /// Insert new values to be cached.
-    pub fn insert_new<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
+    /// Inserts a new track into the cache.
+    ///
+    /// Clears the in-flight status for the given track ID.
+    pub fn insert_new<T: Into<Arc<Track>>>(
+        &mut self,
+        track: T,
+    ) -> (&Arc<Track>, Option<InFlightEntry>) {
         let track = track.into();
         let id = track.as_trackid();
+
+        let in_flight_data = self.in_flight.remove(&id);
+
         // dont overwrite existing value, if it already exists
-        self.lru.get_or_insert(id, || track)
+        (self.lru.get_or_insert(id, || track), in_flight_data)
     }
 
-    /// Insert new values to be pinned.
+    /// Inserts a new track into the pinned cache.
+    ///
+    /// Does *not* clear the in-flight status for the given track ID.
     pub fn insert_new_pinned<T: Into<Arc<Track>>>(&mut self, track: T) -> &Arc<Track> {
         let track = track.into();
         let id = track.as_trackid();
@@ -150,6 +193,11 @@ impl TrackCache {
     /// Clear the `pinned` [`HashMap`] for overwriting with new pinned tracks, without increasing capacity.
     pub fn clear_pinned(&mut self) {
         self.pinned.clear();
+    }
+
+    /// Mark a in-flight track as failed, removing it from the in-flight cache.
+    pub fn mark_failed(&mut self, id: &TrackId) {
+        self.in_flight.remove(id);
     }
 }
 
@@ -162,7 +210,7 @@ mod test {
 
     use crate::ui::{
         server_req_actor::{TuiCmdReciever, TuiCmdSender},
-        track_cache::{PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN},
+        track_cache::{InFlightEntry, PINNED_TRACKS_LOAD, PINNED_TRACKS_MIN},
         tui_cmd::{LibraryCmd, TrackLoadRequest, TuiCmd},
     };
 
@@ -196,7 +244,7 @@ mod test {
         assert_eq!(
             rx.blocking_recv(),
             Some(TuiCmd::Library(LibraryCmd::GetTracks(
-                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")), false)
+                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")))
             )))
         );
     }
@@ -213,7 +261,7 @@ mod test {
         assert_eq!(
             rx.blocking_recv(),
             Some(TuiCmd::Library(LibraryCmd::GetTracks(
-                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")), true)
+                TrackLoadRequest::Track(TrackId::Track(PathBuf::from("/test")))
             )))
         );
     }
@@ -226,7 +274,7 @@ mod test {
 
         assert_eq!(
             cache.insert_new(ensured_track(url1)),
-            &Arc::new(ensured_track(url1))
+            (&Arc::new(ensured_track(url1)), None)
         );
 
         assert_eq!(
@@ -258,7 +306,7 @@ mod test {
         // setup
         assert_eq!(
             cache.insert_new(ensured_track(url1)),
-            &Arc::new(ensured_track(url1))
+            (&Arc::new(ensured_track(url1)), None)
         );
         assert_eq!(
             cache.insert_new_pinned(ensured_track(url1)),
@@ -276,5 +324,87 @@ mod test {
 
         assert_eq!(cache.try_get_track(&TrackId::Radio(url1.to_string())), None);
         assert_eq!(rx.len(), 1);
+    }
+
+    #[test]
+    fn should_not_send_duplicate_track_requests_while_in_flight() {
+        let (rx, mut cache, _tx) = new_cache();
+
+        let track1 = "https://example.com";
+        let track_id1 = TrackId::Radio(track1.to_string());
+
+        assert_eq!(cache.try_get_track(&track_id1), None);
+        assert_eq!(cache.try_get_track(&track_id1), None);
+
+        // there should be no duplicated requests while in-flight
+        assert_eq!(rx.len(), 1);
+        assert_eq!(
+            cache.in_flight.get(&track_id1),
+            Some(&InFlightEntry { notify: false })
+        );
+
+        assert_eq!(
+            cache.insert_new(ensured_track(track1)),
+            (
+                &Arc::new(ensured_track(track1)),
+                Some(InFlightEntry { notify: false })
+            )
+        );
+
+        assert_eq!(cache.in_flight.len(), 0);
+    }
+
+    #[test]
+    fn should_upgrade_notify_while_in_flight() {
+        let (rx, mut cache, _tx) = new_cache();
+
+        let track1 = "https://example.com";
+        let track_id1 = TrackId::Radio(track1.to_string());
+
+        assert_eq!(cache.try_get_track(&track_id1), None);
+        assert_eq!(
+            cache.in_flight.get(&track_id1),
+            Some(&InFlightEntry { notify: false })
+        );
+        assert_eq!(rx.len(), 1);
+
+        assert_eq!(cache.try_get_track_notify(&track_id1), None);
+        assert_eq!(rx.len(), 1);
+        assert_eq!(
+            cache.in_flight.get(&track_id1),
+            Some(&InFlightEntry { notify: true })
+        );
+
+        assert_eq!(
+            cache.insert_new(ensured_track(track1)),
+            (
+                &Arc::new(ensured_track(track1)),
+                Some(InFlightEntry { notify: true })
+            )
+        );
+
+        assert_eq!(cache.in_flight.len(), 0);
+    }
+
+    #[test]
+    fn should_not_clear_in_flight_from_pinned() {
+        let (rx, mut cache, _tx) = new_cache();
+
+        let track1 = "https://example.com";
+        let track_id1 = TrackId::Radio(track1.to_string());
+
+        assert_eq!(cache.try_get_track(&track_id1), None);
+        assert_eq!(
+            cache.in_flight.get(&track_id1),
+            Some(&InFlightEntry { notify: false })
+        );
+        assert_eq!(rx.len(), 1);
+
+        assert_eq!(
+            cache.insert_new_pinned(ensured_track(track1)),
+            &Arc::new(ensured_track(track1)),
+        );
+
+        assert_eq!(cache.in_flight.len(), 1);
     }
 }

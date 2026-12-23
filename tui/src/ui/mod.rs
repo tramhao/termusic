@@ -78,6 +78,12 @@ impl UI {
                     // NOTE: redraw if at least one msg has been processed
                     self.model.redraw = true;
 
+                    // Just a small indicator for when the TUI may be stuck.
+                    // For example the channel spam without track-cache in-flight tracking or without server req batching.
+                    if messages.len() > 3 {
+                        trace!("Abnormal messages to process: {}", messages.len());
+                    }
+
                     let mut last_was_redraw = false;
 
                     for msg in messages {
