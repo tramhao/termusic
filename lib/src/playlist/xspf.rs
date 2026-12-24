@@ -1,9 +1,8 @@
 use anyhow::Result;
 use quick_xml::Reader;
-use quick_xml::escape::unescape;
 use quick_xml::events::Event;
 
-use super::PlaylistValue;
+use super::{PlaylistValue, push_xml_text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct XSPFItem {
@@ -54,8 +53,9 @@ pub fn decode(content: &str) -> Result<Vec<XSPFItem>> {
     let mut current_item = PrivateItem::default();
 
     let mut reader = Reader::from_str(content);
-    reader.config_mut().trim_text(true);
     let mut xml_stack = Vec::with_capacity(4);
+    // all text since the last start / end tag
+    let mut text = String::new();
     let mut buf = Vec::new();
     let decoder = reader.decoder();
     loop {
@@ -63,9 +63,29 @@ pub fn decode(content: &str) -> Result<Vec<XSPFItem>> {
             // Ok(Event::Empty(ref e)) => {}
             Ok(Event::Start(ref e)) => {
                 xml_stack.push(decoder.decode(e.name().as_ref())?.to_lowercase());
+                text.clear();
             }
             Ok(Event::End(_)) => {
                 let path = xml_stack.join("/");
+                let value = text.trim();
+                if !value.is_empty() {
+                    match path.as_str() {
+                        "playlist/tracklist/track/title" => {
+                            current_item.title.replace(value.to_string());
+                        }
+                        "playlist/tracklist/track/location" => {
+                            let mut p_value = PlaylistValue::try_from_str(value)?;
+                            p_value.file_url_to_path()?;
+                            current_item.location.replace(p_value);
+                        }
+                        "playlist/tracklist/track/identifier" => {
+                            current_item.identifier.replace(value.to_string());
+                        }
+                        _ => (),
+                    }
+                }
+                text.clear();
+
                 if path == "playlist/tracklist/track" {
                     if let Some(transformed) = current_item.try_into_xspf_item_and_reset() {
                         list.push(transformed);
@@ -75,24 +95,8 @@ pub fn decode(content: &str) -> Result<Vec<XSPFItem>> {
                 }
                 xml_stack.pop();
             }
-            Ok(Event::Text(e)) => {
-                let path = xml_stack.join("/");
-                if path == "playlist/tracklist/track/title" {
-                    current_item
-                        .title
-                        .replace(unescape(&decoder.decode(&e)?)?.to_string());
-                }
-                if path == "playlist/tracklist/track/location" {
-                    let mut p_value =
-                        PlaylistValue::try_from_str(&unescape(&decoder.decode(&e)?)?)?;
-                    p_value.file_url_to_path()?;
-                    current_item.location.replace(p_value);
-                }
-                if path == "playlist/tracklist/track/identifier" {
-                    current_item
-                        .identifier
-                        .replace(unescape(&decoder.decode(&e)?)?.to_string());
-                }
+            Ok(ref e @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) => {
+                push_xml_text(&mut text, e, decoder)?;
             }
             Ok(Event::Eof) => break,
             Err(e) => {
@@ -171,5 +175,43 @@ mod tests {
 </playlist>"#;
         let items = decode(s).unwrap();
         assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn should_resolve_references() {
+        let s = r#"<?xml version="1.0" encoding="UTF-8"?>
+<playlist version="1" xmlns="http://xspf.org/ns/0/">
+    <trackList>
+    <track>
+        <title>Rock &amp; Roll &#8211; Live</title>
+        <identifier>a&lt;b</identifier>
+        <location>http://this.is.an.example/?id=1&amp;format=mp3</location>
+    </track>
+    <track>
+        <title><![CDATA[Rock & Roll]]></title>
+        <location>
+            /music/Simon &amp; Garfunkel/America.mp3
+        </location>
+    </track>
+    </trackList>
+</playlist>"#;
+        let items = decode(s).unwrap();
+        assert_eq!(
+            items,
+            [
+                XSPFItem {
+                    title: Some("Rock & Roll \u{2013} Live".to_string()),
+                    location: PlaylistValue::Url(
+                        Url::parse("http://this.is.an.example/?id=1&format=mp3").unwrap()
+                    ),
+                    identifier: Some("a<b".to_string()),
+                },
+                XSPFItem {
+                    title: Some("Rock & Roll".to_string()),
+                    location: PlaylistValue::Path("/music/Simon & Garfunkel/America.mp3".into()),
+                    identifier: None,
+                },
+            ]
+        );
     }
 }

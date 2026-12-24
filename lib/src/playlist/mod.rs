@@ -15,6 +15,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
+use quick_xml::{encoding::Decoder, escape::unescape, events::Event};
 use reqwest::Url;
 
 use crate::utils;
@@ -94,6 +95,27 @@ impl PlaylistValue {
 
         Ok(Self::Path(PathBuf::from_str(line)?))
     }
+}
+
+/// Replace all references like `&amp;` in `value`. If one of them is not valid, `value` is returned as-is.
+fn unescape_or_keep(value: &str) -> Cow<'_, str> {
+    unescape(value).unwrap_or(Cow::Borrowed(value))
+}
+
+/// Append the text of `event` to `text`, if it is a event that has text.
+///
+/// References like `&amp;` are their own event, so the text of a single element can be split across many events.
+fn push_xml_text(text: &mut String, event: &Event<'_>, decoder: Decoder) -> Result<()> {
+    match event {
+        Event::Text(e) => text.push_str(&decoder.decode(e)?),
+        Event::CData(e) => text.push_str(&decoder.decode(e)?),
+        Event::GeneralRef(e) => {
+            text.push_str(&unescape_or_keep(&format!("&{};", decoder.decode(e)?)));
+        }
+        _ => (),
+    }
+
+    Ok(())
 }
 
 /// Decode playlist content string. It checks for M3U, PLS, XSPF and ASX content in the string.
