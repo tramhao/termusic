@@ -55,7 +55,7 @@ Re-export before the expiry date; an expired credential fails the upload step.
 Start manual dispatches from `master` or a `v*` tag, because the environment
 rejects other refs. The `tag` input still selects what is built.
 
-## Run all snap tests
+## Installed snap checks
 
 ```sh
 sudo snap install --dangerous termusic_*.snap
@@ -64,50 +64,25 @@ sudo -v
 make snap-test
 ```
 
-This runs the installed snap checks and the audio test.
-
-## Installed snap checks
-
-```sh
-goss -g snap/tests/goss.yaml validate --max-concurrent 1
-```
-
 [`goss.yaml`](goss.yaml) holds [goss](https://github.com/goss-org/goss) checks
 that use the installed snap from the outside: `snap`, the `termusic` command,
-the session bus, the sound server, and the files left in your home.
+the session bus, the sound server, and the files left in your home. They cover
+audio playback and the private-library recipe from the top-level README.
 
 Run them as your normal user in a session with a session bus and a running Pulse
-or PipeWire server, with termusic closed. The `log-level` check calls `sudo -n`,
-so run `sudo -v` first unless sudo needs no password; it unsets `log-level`
-afterwards. The TUI check assumes the default termusic config.
+or PipeWire server, with termusic closed. The checks that start termusic:
 
-## Audio integration test
+- move your snap config to `~/snap/termusic/common/config.goss` and restore it
+  afterwards,
+- play into a temporary null sink, so nothing reaches your speakers,
+- fail without changing anything while a termusic server is running or
+  `config.goss` exists.
 
-```sh
-# The snap must already be installed.
-./snap/tests/audio-test.sh
-```
+The `log-level` and private-library checks call `sudo -n`, so run `sudo -v` first
+unless sudo needs no password. The first unsets `log-level` afterwards; the
+second disconnects `termusic:home` and reconnects it.
 
-Requires a running PulseAudio or PipeWire server with `pactl`, plus `python3`,
-`script(1)`, and `timeout(1)`. The test:
-
-- backs up the snap config and restores it,
-- creates `~/Music` only if missing and adds a temporary 30 s WAV,
-- loads a Pulse null sink and makes it the default,
-- starts the TUI, loads the library with `L`, and checks that a Pulse sink input
-  appears,
-- removes the WAV, restores the default sink, and restores the config.
-
-It reports a TAP `# SKIP` and exits 0 when its prerequisites are unavailable.
-
-To test the private-library recipe from the top-level README instead:
-
-```sh
-sudo ./snap/tests/audio-test.sh --private-library
-```
-
-This keeps the WAV in `~/snap/termusic/common/Music`, applies the README's
-`sed` command to a fresh `server.toml`, disconnects `termusic:home`, and checks
-that a probe file in the real home is readable before and denied after.
-`home` is reconnected on exit if it was connected. It needs root or sudo and
-is not part of `make snap-test`.
+Ctrl-C and goss timeouts don't stop a running check. It restores your setup by
+itself within a couple of minutes, so wait for that before starting termusic. If
+a run is killed outright, replace `config` with `config.goss` yourself and check
+`snap connections termusic` for `home`.

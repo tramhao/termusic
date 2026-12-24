@@ -87,4 +87,3 @@ fulltest: all-backends-test post
 # snap/tests/README.md.
 snap-test:
 	goss -g snap/tests/goss.yaml validate --max-concurrent 1
-	./snap/tests/audio-test.sh

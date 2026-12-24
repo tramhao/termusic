@@ -1,5 +1,54 @@
 # Blackbox checks for the installed termusic snap; README.md says how to run
 # them. They share the snap's config and server, hence --max-concurrent 1.
+
+# Shell shared by the checks that start termusic, as goss has no setup or
+# teardown: default config, a null sink so nothing is audible, both undone on
+# exit.
+{{ define "session" }}
+      retry() { for _ in $(seq 30); do "$@" && return; sleep 1; done; return 1; }
+      server_gone() { ! pgrep -u "$(id -u)" -x termusic-server >/dev/null; }
+      cfg="$HOME/snap/termusic/common/config"
+      tmp= module=
+      undo() { :; }
+      cleanup() {
+        # A second Ctrl-C, or output to a goss that is gone, must not stop this.
+        trap '' HUP INT PIPE TERM
+        retry server_gone || { pkill -u "$(id -u)" -x termusic-server; retry server_gone; }
+        undo
+        rm -rf "$cfg" "$tmp"
+        [ ! -d "$cfg.goss" ] || mv "$cfg.goss" "$cfg"
+        [ -z "$module" ] || pactl unload-module "$module"
+      }
+      # Touch nothing while termusic runs or an earlier backup is in the way.
+      server_gone && [ ! -e "$cfg.goss" ] || exit 1
+      { [ ! -d "$cfg" ] || mv "$cfg" "$cfg.goss"; } || exit 1
+      trap cleanup EXIT
+      trap 'exit 1' HUP INT PIPE TERM
+      tmp=$(mktemp -d "$HOME/termusic-goss.XXXXXX") || exit 1
+      module=$(pactl load-module module-null-sink sink_name=termusic-goss) || exit 1
+      export PULSE_SINK=termusic-goss TERM=xterm-256color
+      # A loud 60 s tone.
+      tone() {
+        python3 -c 'import math, struct, sys, wave
+      with wave.open(sys.argv[1], "wb") as w:
+          w.setparams((1, 2, 8000, 0, "NONE", ""))
+          w.writeframes(b"".join(struct.pack("<h", int(30000 * math.sin(i / 3))) for i in range(8000 * 60)))' "$1"
+      }
+      # Silence records as zeros. The low bar tolerates a turned-down mixer.
+      audible() {
+        timeout 2 parec -d "$PULSE_SINK.monitor" --latency-msec=100 --raw --format=s16le --channels=1 --rate=8000 |
+          od -An -v -td2 -w2 | awk '$1 > 20 {found=1} END {exit !found}'
+      }
+      # Run the TUI, press L (load the library) until sound arrives, then quit.
+      play() {
+        exec 3>&1
+        {
+          for _ in $(seq 10); do sleep 2; printf L; audible && echo audible >&3 && break; done
+          printf q; sleep 1; printf y
+        } | timeout 90 script -qec "snap run termusic ${1:+'$1'}" /dev/null >/dev/null
+      }
+{{- end }}
+
 command:
   snap version comes from a release tag:
     exec: snap list termusic
@@ -60,30 +109,72 @@ command:
       - ' TRACE termusic]'
 
   runs a TUI session:
-    # While the TUI is up: CLI control, MPRIS and an audio stream. Then quit,
-    # which also stops the server. The saved socket path must not name a snap
-    # revision, or the next refresh breaks the app.
+    # While the TUI is up: CLI control and MPRIS. Then quit, which also stops
+    # the server. The saved socket path must not name a snap revision, or the
+    # next refresh breaks the app.
     exec: |
-      retry() { for _ in $(seq 30); do "$@" && return; sleep 1; done; return 1; }
+      {{ template "session" }}
       exec 3>&1
       {
         retry snap run termusic pause >&3
         retry busctl --user get-property org.mpris.MediaPlayer2.termusic \
           /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity >&3
-        retry sh -c 'pactl list sink-inputs | grep termusic-server' >&3
         sleep 3
         printf q; sleep 1; printf y
-      } | TERM=xterm-256color timeout 120 script -qec 'snap run termusic' /dev/null >/dev/null
+      } | timeout 120 script -qec 'snap run termusic' /dev/null >/dev/null
       echo "tui-exit=$?"
-      retry sh -c '! pgrep -x termusic-server' && echo server-stopped
-      cat "$HOME/snap/termusic/common/config/termusic/server.toml"
+      retry server_gone && echo server-stopped
+      cat "$cfg/termusic/server.toml"
     exit-status: 0
     timeout: 180000
     stdout:
       - '/^(Already paused|Paused)$/'
       - s "Termusic in Rust"
-      - application.process.binary = "termusic-server"
       - 'socket_path = "{{.Env.HOME}}/snap/termusic/common/tmp/termusic.socket"'
       - tui-exit=0
       - server-stopped
       - 'music_dirs = ["{{.Env.HOME}}/Music"]'
+
+  plays a track:
+    exec: |
+      {{ template "session" }}
+      tone "$tmp/tone.wav"
+      play "$tmp"
+    exit-status: 0
+    timeout: 120000
+    stdout:
+      - audible
+
+  plays a private library without the home plug:
+    # The README's private-library recipe. The probe file stands for the rest of
+    # your home: readable at first, denied once home is disconnected.
+    exec: |
+      {{ template "session" }}
+      lib="$HOME/snap/termusic/common/Music"
+      read_probe() { snap run --shell termusic -c 'cat "$1"' sh "$tmp/probe"; }
+      echo home-readable >"$tmp/probe"
+      # Stops here unless home is connected, so that it is never connected for you.
+      read_probe || exit 1
+      created=; [ -d "$lib" ] || created=1
+      undo() {
+        sudo -n snap connect termusic:home
+        rm -f "$lib/termusic-goss.wav"
+        [ -z "$created" ] || rmdir "$lib/podcast" "$lib"
+      }
+      mkdir -p "$lib" && snap run termusic podcast export /dev/null >/dev/null &&
+        sed -i -e "s|^music_dirs = .*|music_dirs = [\"$lib\"]|" \
+          -e "s|^download_dir = .*|download_dir = \"$lib/podcast\"|" \
+          "$cfg/termusic/server.toml" &&
+        sudo -n snap disconnect termusic:home || exit 1
+      read_probe
+      tone "$lib/termusic-goss.wav"
+      play && cat "$cfg/termusic/server.toml"
+    exit-status: 0
+    timeout: 180000
+    stdout:
+      - home-readable
+      - audible
+      - 'music_dirs = ["{{.Env.HOME}}/snap/termusic/common/Music"]'
+      - 'download_dir = "{{.Env.HOME}}/snap/termusic/common/Music/podcast"'
+    stderr:
+      - '/probe: Permission denied$/'
