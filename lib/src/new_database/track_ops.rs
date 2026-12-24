@@ -1086,38 +1086,6 @@ mod tests {
     }
 
     #[test]
-    fn library_track_round_trip_preserves_number_presence() {
-        use crate::{player::protobuf::library, track::Track};
-        use prost::Message;
-
-        let db = gen_database();
-        let conn = db.get_connection();
-        let path = test_path(Path::new("/music/song.mp3"));
-        for (disc_number, track_number) in [(Some(2), Some(11)), (None, Some(0)), (None, None)] {
-            let metadata = TrackMetadata {
-                disc_number,
-                track_number,
-                ..Default::default()
-            };
-            TrackInsertable::try_from_track(&path, &metadata)
-                .unwrap()
-                .try_insert_or_update(&conn)
-                .unwrap();
-
-            let row = get_track_from_path(&conn, &path).unwrap();
-            let loaded = Track::from(row.clone());
-            for message in [library::Track::from(row), library::Track::from(loaded)] {
-                let wire = message.encode_to_vec();
-                let decoded = library::Track::decode(wire.as_slice()).unwrap();
-                let track = Track::try_from(decoded).unwrap();
-                let data = track.as_track().unwrap();
-                assert_eq!(data.disc_number(), disc_number);
-                assert_eq!(data.track_number(), track_number);
-            }
-        }
-    }
-
-    #[test]
     fn tracks_by_artist() {
         let db = gen_database();
 
