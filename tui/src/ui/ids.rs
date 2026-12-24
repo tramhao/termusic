@@ -136,6 +136,7 @@ pub enum IdCEGeneral {
     PlayerBackend,
     PlayerUseDiscord,
     PlayerUseMpris,
+    PlayerVolumeStep,
 
     PodcastDir,
     PodcastMaxRetries,
