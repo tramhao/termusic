@@ -19,7 +19,7 @@ use termusiclib::{
 use tonic::{Request, transport::Channel};
 
 /// Handle TUI Requests to the server.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct QueueControlConsumer {
     client: QueueControlClient<Channel>,
 }

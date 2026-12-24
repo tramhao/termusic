@@ -8,7 +8,7 @@ use termusiclib::player::{
 use tonic::{Result, transport::Channel};
 
 /// Handle TUI Requests to the server.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PlayerControlConsumer {
     client: PlayerControlClient<Channel>,
 }

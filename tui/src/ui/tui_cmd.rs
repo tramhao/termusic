@@ -93,9 +93,10 @@ pub enum TrackLoadRequest {
     Uncached(HashSet<TrackId>, CancellationToken),
     /// Look up only the durations of the given tracks, without inserting into the track cache.
     ///
+    /// The token is owned by the playlist and cancels obsolete work when its contents are replaced.
     /// Answered with [`PLMsg::DurationsLoaded`](crate::ui::msg::PLMsg::DurationsLoaded).
-    /// Order with other Server Requests is not guranteed.
-    Durations(HashSet<TrackId>),
+    /// Order with other Server Requests is not guaranteed.
+    Durations(HashSet<TrackId>, CancellationToken),
 }
 
 /// Enum for Commands to send specificly for Library/Database interactions
