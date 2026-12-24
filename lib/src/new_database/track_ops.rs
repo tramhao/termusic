@@ -536,6 +536,8 @@ fn common_row_to_trackread(conn: &Connection, row: &Row<'_>) -> TrackRead {
         Duration::from_secs(int)
     });
     let title = row.get("track_title").unwrap_or_default();
+    let disc_number = row.get("disc_number").unwrap();
+    let track_number = row.get("track_number").unwrap();
     let genre = row.get("genre").unwrap_or_default();
     let artist_display = row.get("artist_display").unwrap_or_default();
 
@@ -587,9 +589,9 @@ fn common_row_to_trackread(conn: &Connection, row: &Row<'_>) -> TrackRead {
         added_at,
         album,
         title,
+        disc_number,
+        track_number,
         genre,
-        disc_number: row.get("disc_number").unwrap(),
-        track_number: row.get("track_number").unwrap(),
         artist_display,
         artists,
     }
