@@ -194,7 +194,7 @@ impl GSTablePopup {
             config_r.settings.keys.library_keys.load_track
         );
         let title_database = format!(
-            " Results: ({}: load to playlist) ",
+            " Results: (Enter: load & close/{}: load to playlist) ",
             config_r.settings.keys.library_keys.load_track
         );
         let title_episode = format!(
@@ -289,7 +289,7 @@ impl AppComponent<Msg, UserEvent> for GSTablePopup {
                         return Some(Msg::GeneralSearch(GSMsg::PopupClosePlaylistPlaySelected));
                     }
                     Source::Database => {
-                        return Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist));
+                        return Some(Msg::GeneralSearch(GSMsg::PopupDatabaseAddPlaylist));
                     }
                     Source::Episode => {
                         return Some(Msg::GeneralSearch(GSMsg::PopupCloseEpisodeAddPlaylist));
@@ -308,7 +308,9 @@ impl AppComponent<Msg, UserEvent> for GSTablePopup {
                 Source::Playlist => {
                     return Some(Msg::GeneralSearch(GSMsg::PopupCloseOkPlaylistLocate));
                 }
-                Source::Database => return Some(Msg::GeneralSearch(GSMsg::PopupCloseCancel)),
+                Source::Database => {
+                    return Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist));
+                }
                 Source::Episode => {
                     return Some(Msg::GeneralSearch(GSMsg::PopupCloseOkEpisodeLocate));
                 }
@@ -727,4 +729,56 @@ pub fn build_table<T: Matchable, I: Iterator<Item = T>>(
             ));
     }
     table.build()
+}
+
+#[cfg(test)]
+mod tests {
+    use termusiclib::config::new_shared_tui_settings;
+
+    use super::*;
+
+    fn popup(source: Source) -> GSTablePopup {
+        GSTablePopup::new(source, new_shared_tui_settings(TuiOverlay::default()))
+    }
+
+    fn popup_with_result(source: Source) -> GSTablePopup {
+        let mut popup = popup(source);
+        let track = Track::new_radio("https://example.com").unwrap();
+        let table = build_table(std::iter::once(track), &popup.config);
+        popup.attr(Attribute::Content, AttrValue::Table(table));
+        popup
+    }
+
+    fn press(popup: &mut GSTablePopup, key: Key) -> Option<Msg> {
+        popup.on(&Event::Keyboard(KeyEvent::from(key)))
+    }
+
+    #[test]
+    fn database_enter_should_add_to_playlist_and_close() {
+        let mut popup = popup_with_result(Source::Database);
+
+        assert_eq!(
+            press(&mut popup, Key::Enter),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseDatabaseAddPlaylist))
+        );
+    }
+
+    #[test]
+    fn other_keys_and_sources_should_be_unaffected() {
+        let mut popup = popup_with_result(Source::Database);
+        assert_eq!(
+            press(&mut popup, Key::Char('l')),
+            Some(Msg::GeneralSearch(GSMsg::PopupDatabaseAddPlaylist))
+        );
+        assert_eq!(
+            press(&mut popup, Key::Esc),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseCancel))
+        );
+
+        let mut popup = popup_with_result(Source::Playlist);
+        assert_eq!(
+            press(&mut popup, Key::Enter),
+            Some(Msg::GeneralSearch(GSMsg::PopupCloseOkPlaylistLocate))
+        );
+    }
 }

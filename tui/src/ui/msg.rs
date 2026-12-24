@@ -719,6 +719,9 @@ pub enum GSMsg {
     PopupUpdatePodcast(String),
     TableBlur,
     PopupCloseEpisodeAddPlaylist,
+    /// Add the selected database search result to the playlist, without closing the popup.
+    PopupDatabaseAddPlaylist,
+    /// Add the selected database search result to the playlist and close the popup.
     PopupCloseDatabaseAddPlaylist,
     PopupCloseLibraryAddPlaylist,
     PopupCloseOkLibraryLocate,
