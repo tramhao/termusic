@@ -1105,10 +1105,8 @@ fn threshold_char_valid(s: &str, c: char) -> bool {
         c.is_ascii_digit()
     } else if s == "0" {
         false
-    } else if s.len() == 1 && s == "1" {
-        c == '0'
     } else {
-        false
+        s.len() == 1 && s == "1" && c == '0'
     }
 }
 

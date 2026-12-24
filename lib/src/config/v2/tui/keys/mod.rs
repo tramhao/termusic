@@ -1,7 +1,7 @@
 #![allow(clippy::module_name_repetitions)]
 
 use std::error::Error;
-use std::str::CharIndices;
+use std::str::{CharIndices, FromStr};
 use std::string::ToString;
 use std::{fmt::Display, iter::Peekable};
 
@@ -1407,7 +1407,7 @@ impl KeyBinding {
                 return Err(KeyParseError::TrailingDelimiter(input));
             }
 
-            if let Ok(new_key) = KeyWrap::try_from(val) {
+            if let Ok(new_key) = KeyWrap::from_str(val) {
                 let opt: &mut Option<tuievents::Key> = &mut key_opt;
                 if let Some(existing_key) = opt {
                     return Err(KeyParseError::MultipleKeys {
@@ -1422,7 +1422,7 @@ impl KeyBinding {
                 continue;
             }
 
-            if let Ok(new_modifier) = SupportedModifiers::try_from(val) {
+            if let Ok(new_modifier) = SupportedModifiers::from_str(val) {
                 modifiers |= new_modifier.into();
 
                 continue;
@@ -1488,11 +1488,11 @@ impl Display for KeyBinding {
     }
 }
 
-impl TryFrom<&str> for KeyBinding {
-    type Error = KeyParseError;
+impl FromStr for KeyBinding {
+    type Err = KeyParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::try_from_str(value)
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::try_from_str(s)
     }
 }
 
@@ -1626,10 +1626,10 @@ pub mod const_keys {
 }
 
 /// This conversion expects the input to already be lowercased
-impl TryFrom<&str> for KeyWrap {
-    type Error = KeyWrapParseError;
+impl FromStr for KeyWrap {
+    type Err = KeyWrapParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         // simple alias for less code
         use tuievents::Key as TKey;
         if value.is_empty() {
@@ -1781,10 +1781,10 @@ impl From<SupportedModifiers> for &'static str {
 }
 
 /// This conversion expects the input to already be lowercased
-impl TryFrom<&str> for SupportedModifiers {
-    type Error = KeyWrapParseError;
+impl FromStr for SupportedModifiers {
+    type Err = KeyWrapParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value.is_empty() {
             return Err(KeyWrapParseError::Empty);
         }
@@ -2430,15 +2430,15 @@ mod test {
         fn should_parse_function_keys() {
             assert_eq!(
                 KeyWrap(tuievents::Key::Function(10)),
-                KeyWrap::try_from("f10").unwrap()
+                KeyWrap::from_str("f10").unwrap()
             );
             assert_eq!(
                 KeyWrap(tuievents::Key::Function(0)),
-                KeyWrap::try_from("f0").unwrap()
+                KeyWrap::from_str("f0").unwrap()
             );
             assert_eq!(
                 KeyWrap(tuievents::Key::Function(255)),
-                KeyWrap::try_from("f255").unwrap()
+                KeyWrap::from_str("f255").unwrap()
             );
         }
 
@@ -2446,25 +2446,25 @@ mod test {
         fn should_parse_char() {
             assert_eq!(
                 KeyWrap(tuievents::Key::Char('q')),
-                KeyWrap::try_from("q").unwrap()
+                KeyWrap::from_str("q").unwrap()
             );
             assert_eq!(
                 KeyWrap(tuievents::Key::Char('w')),
-                KeyWrap::try_from("w").unwrap()
+                KeyWrap::from_str("w").unwrap()
             );
             assert_eq!(
                 KeyWrap(tuievents::Key::Char('.')),
-                KeyWrap::try_from(".").unwrap()
+                KeyWrap::from_str(".").unwrap()
             );
             assert_eq!(
                 KeyWrap(tuievents::Key::Char('@')),
-                KeyWrap::try_from("@").unwrap()
+                KeyWrap::from_str("@").unwrap()
             );
 
             // space alias
             assert_eq!(
                 KeyWrap(tuievents::Key::Char(' ')),
-                KeyWrap::try_from("space").unwrap()
+                KeyWrap::from_str("space").unwrap()
             );
         }
 
@@ -2499,7 +2499,7 @@ mod test {
                     tuievents::Key::Char('Q'),
                     tuievents::KeyModifiers::all()
                 )),
-                KeyBinding::try_from("CONTROL+ALT+SHIFT+Q").unwrap()
+                KeyBinding::from_str("CONTROL+ALT+SHIFT+Q").unwrap()
             );
 
             // no modifiers
@@ -2508,7 +2508,7 @@ mod test {
                     tuievents::Key::Char('q'),
                     tuievents::KeyModifiers::empty()
                 )),
-                KeyBinding::try_from("Q").unwrap()
+                KeyBinding::from_str("Q").unwrap()
             );
 
             // multiple of the same modifier
@@ -2517,7 +2517,7 @@ mod test {
                     tuievents::Key::Char('q'),
                     tuievents::KeyModifiers::CONTROL
                 )),
-                KeyBinding::try_from("CONTROL+CONTROL+CONTROL+Q").unwrap()
+                KeyBinding::from_str("CONTROL+CONTROL+CONTROL+Q").unwrap()
             );
         }
 
@@ -2529,7 +2529,7 @@ mod test {
                     old_key: "q".to_string(),
                     new_key: "s".to_string()
                 }),
-                KeyBinding::try_from("Q+S")
+                KeyBinding::from_str("Q+S")
             );
         }
 
@@ -2594,7 +2594,7 @@ mod test {
                     tuievents::Key::Char('+'),
                     tuievents::KeyModifiers::empty()
                 )),
-                KeyBinding::try_from("+").unwrap()
+                KeyBinding::from_str("+").unwrap()
             );
 
             // just some extra tests
@@ -2603,7 +2603,7 @@ mod test {
                     tuievents::Key::Char('-'),
                     tuievents::KeyModifiers::empty()
                 )),
-                KeyBinding::try_from("-").unwrap()
+                KeyBinding::from_str("-").unwrap()
             );
 
             assert_eq!(
@@ -2611,7 +2611,7 @@ mod test {
                     tuievents::Key::Char(' '),
                     tuievents::KeyModifiers::empty()
                 )),
-                KeyBinding::try_from(" ").unwrap()
+                KeyBinding::from_str(" ").unwrap()
             );
         }
 
@@ -2620,31 +2620,31 @@ mod test {
             // empty string
             assert_eq!(
                 Err(KeyParseError::NoKeyFound(String::new())),
-                KeyBinding::try_from("")
+                KeyBinding::from_str("")
             );
 
             // multiple spaces
             assert_eq!(
                 Err(KeyParseError::UnknownKey("   ".to_owned())),
-                KeyBinding::try_from("   ")
+                KeyBinding::from_str("   ")
             );
 
             // this could either mean key "+" plus invalid, or invalid plus "+" key
             assert_eq!(
                 Err(KeyParseError::TrailingDelimiter("++".to_owned())),
-                KeyBinding::try_from("++")
+                KeyBinding::from_str("++")
             );
 
             // trailing delimiter
             assert_eq!(
                 Err(KeyParseError::TrailingDelimiter("control+".to_owned())),
-                KeyBinding::try_from("control+")
+                KeyBinding::from_str("control+")
             );
 
             // first trailing delimiter
             assert_eq!(
                 Err(KeyParseError::TrailingDelimiter("+control".to_owned())),
-                KeyBinding::try_from("+control")
+                KeyBinding::from_str("+control")
             );
         }
     }

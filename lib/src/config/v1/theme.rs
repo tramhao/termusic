@@ -191,6 +191,7 @@ impl TryFrom<String> for AlacrittyColor {
     }
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for AlacrittyColor {
     type Error = ColorParseError;
 

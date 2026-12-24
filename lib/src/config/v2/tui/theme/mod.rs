@@ -1,6 +1,6 @@
 #![allow(clippy::module_name_repetitions)]
 
-use std::{fs::File, io::BufReader, num::ParseIntError, path::Path};
+use std::{fs::File, io::BufReader, num::ParseIntError, path::Path, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 use tuirealm::props::Color;
@@ -221,12 +221,12 @@ impl ThemeColor {
     }
 
     /// Try to parse a hex or "native" string.
-    fn from_string(val: &str) -> Result<Self, ThemeColorParseError> {
+    fn from_str(val: &str) -> Result<Self, ThemeColorParseError> {
         if val == "native" {
             return Ok(Self::Native);
         }
 
-        let res = match ThemeColorHex::try_from(val) {
+        let res = match ThemeColorHex::from_str(val) {
             Ok(v) => v,
             Err(err) => {
                 return Err(match err {
@@ -267,15 +267,15 @@ impl TryFrom<String> for ThemeColor {
     type Error = ThemeColorParseError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::from_string(&value)
+        Self::from_str(&value)
     }
 }
 
-impl TryFrom<&str> for ThemeColor {
-    type Error = ThemeColorParseError;
+impl FromStr for ThemeColor {
+    type Err = ThemeColorParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::from_string(value)
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::from_str(value)
     }
 }
 
@@ -354,11 +354,11 @@ impl TryFrom<String> for ThemeColorHex {
     }
 }
 
-impl TryFrom<&str> for ThemeColorHex {
-    type Error = ThemeColorHexParseError;
+impl FromStr for ThemeColorHex {
+    type Err = ThemeColorHexParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::from_hex(value)
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_hex(s)
     }
 }
 
@@ -759,32 +759,32 @@ mod v1_interop {
                     name: "default".into(),
                     author: "Larry Hao".into(),
                     primary: ThemePrimary {
-                        background: "#101421".try_into().unwrap(),
-                        foreground: "#fffbf6".try_into().unwrap()
+                        background: "#101421".parse().unwrap(),
+                        foreground: "#fffbf6".parse().unwrap()
                     },
                     cursor: ThemeCursor {
-                        text: "#1E1E1E".try_into().unwrap(),
-                        cursor: "#FFFFFF".try_into().unwrap()
+                        text: "#1E1E1E".parse().unwrap(),
+                        cursor: "#FFFFFF".parse().unwrap()
                     },
                     normal: ThemeNormal {
-                        black: "#2e2e2e".try_into().unwrap(),
-                        red: "#eb4129".try_into().unwrap(),
-                        green: "#abe047".try_into().unwrap(),
-                        yellow: "#f6c744".try_into().unwrap(),
-                        blue: "#47a0f3".try_into().unwrap(),
-                        magenta: "#7b5cb0".try_into().unwrap(),
-                        cyan: "#64dbed".try_into().unwrap(),
-                        white: "#e5e9f0".try_into().unwrap()
+                        black: "#2e2e2e".parse().unwrap(),
+                        red: "#eb4129".parse().unwrap(),
+                        green: "#abe047".parse().unwrap(),
+                        yellow: "#f6c744".parse().unwrap(),
+                        blue: "#47a0f3".parse().unwrap(),
+                        magenta: "#7b5cb0".parse().unwrap(),
+                        cyan: "#64dbed".parse().unwrap(),
+                        white: "#e5e9f0".parse().unwrap()
                     },
                     bright: ThemeBright {
-                        black: "#565656".try_into().unwrap(),
-                        red: "#ec5357".try_into().unwrap(),
-                        green: "#c0e17d".try_into().unwrap(),
-                        yellow: "#f9da6a".try_into().unwrap(),
-                        blue: "#49a4f8".try_into().unwrap(),
-                        magenta: "#a47de9".try_into().unwrap(),
-                        cyan: "#99faf2".try_into().unwrap(),
-                        white: "#ffffff".try_into().unwrap()
+                        black: "#565656".parse().unwrap(),
+                        red: "#ec5357".parse().unwrap(),
+                        green: "#c0e17d".parse().unwrap(),
+                        yellow: "#f9da6a".parse().unwrap(),
+                        blue: "#49a4f8".parse().unwrap(),
+                        magenta: "#a47de9".parse().unwrap(),
+                        cyan: "#99faf2".parse().unwrap(),
+                        white: "#ffffff".parse().unwrap()
                     }
                 }
             );
@@ -803,11 +803,11 @@ mod tests {
         fn should_parse_hex() {
             assert_eq!(
                 ThemeColor::new_hex(1, 2, 3),
-                ThemeColor::try_from("#010203").unwrap()
+                ThemeColor::from_str("#010203").unwrap()
             );
             assert_eq!(
                 ThemeColor::new_hex(1, 2, 3),
-                ThemeColor::try_from("0x010203").unwrap()
+                ThemeColor::from_str("0x010203").unwrap()
             );
         }
 
@@ -815,7 +815,7 @@ mod tests {
         fn should_parse_native() {
             assert_eq!(
                 ThemeColor::new_native(),
-                ThemeColor::try_from("native").unwrap()
+                ThemeColor::from_str("native").unwrap()
             );
         }
 

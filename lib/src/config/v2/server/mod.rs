@@ -3,6 +3,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     num::{NonZeroU8, NonZeroU32},
     path::PathBuf,
+    str::FromStr,
 };
 
 use serde::{Deserialize, Serialize};
@@ -528,15 +529,15 @@ impl TryFrom<String> for ComProtocol {
     type Error = ComProtocolParseError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::try_from(value.as_str())
+        Self::from_str(value.as_str())
     }
 }
 
-impl TryFrom<&str> for ComProtocol {
-    type Error = ComProtocolParseError;
+impl FromStr for ComProtocol {
+    type Err = ComProtocolParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        let lowercase = value.to_ascii_lowercase();
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let lowercase = s.to_ascii_lowercase();
         Ok(match lowercase.as_str() {
             "http" => Self::HTTP,
             "uds" => Self::UDS,
