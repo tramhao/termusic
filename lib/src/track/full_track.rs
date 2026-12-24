@@ -104,6 +104,8 @@ pub struct TrackData {
 
     pub(crate) album: Option<String>,
     pub(crate) genre: Option<String>,
+    pub(crate) disc_number: Option<u32>,
+    pub(crate) track_number: Option<u32>,
 
     pub(crate) added_at: Option<SystemTime>,
     pub(crate) last_played_at: Option<SystemTime>,
@@ -127,6 +129,16 @@ impl TrackData {
     #[must_use]
     pub fn album(&self) -> Option<&str> {
         self.album.as_deref()
+    }
+
+    #[must_use]
+    pub fn disc_number(&self) -> Option<u32> {
+        self.disc_number
+    }
+
+    #[must_use]
+    pub fn track_number(&self) -> Option<u32> {
+        self.track_number
     }
 
     #[must_use]
@@ -265,6 +277,8 @@ impl Track {
                 artist: true,
                 title: true,
                 duration: true,
+                disc_number: true,
+                track_number: true,
                 ..Default::default()
             },
         ) {
@@ -299,6 +313,8 @@ impl Track {
             path,
             album: metadata.album,
             genre: metadata.genre,
+            disc_number: metadata.disc_number,
+            track_number: metadata.track_number,
 
             added_at: None,
             last_played_at: None,
@@ -604,5 +620,27 @@ impl PartialEq<PlaylistTrackSource> for &Track {
                 self.as_podcast().is_some_and(|v| v.url() == url)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Track, TrackMetadata};
+
+    #[test]
+    fn from_track_metadata_populates_disc_and_track_numbers() {
+        let metadata = TrackMetadata {
+            album: Some("Album".to_string()),
+            disc_number: Some(2),
+            track_number: Some(5),
+            ..Default::default()
+        };
+
+        let track = Track::from_track_metadata("/music/song.mp3", metadata);
+        let track_data = track.as_track().expect("expected music track data");
+
+        assert_eq!(track_data.album(), Some("Album"));
+        assert_eq!(track_data.disc_number(), Some(2));
+        assert_eq!(track_data.track_number(), Some(5));
     }
 }

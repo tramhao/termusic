@@ -692,12 +692,15 @@ impl Model {
         match action {
             DatabaseTrackSearchAction::Populate => {
                 let mut tracks = tracks;
-                tracks.sort_by(|a, b| {
-                    alphanumeric_sort::compare_path(
-                        a.path().expect("music track has a path"),
-                        b.path().expect("music track has a path"),
-                    )
-                });
+                // The server orders each album separately, including albums with the same title.
+                if criteria != SearchCriteria::Album {
+                    tracks.sort_by(|a, b| {
+                        alphanumeric_sort::compare_path(
+                            a.path().expect("music track has a path"),
+                            b.path().expect("music track has a path"),
+                        )
+                    });
+                }
                 self.dw.search_tracks = tracks;
                 self.database_sync_tracks_results();
                 self.app.active(&Id::DBListSearchTracks).ok();

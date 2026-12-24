@@ -115,6 +115,8 @@ pub struct MetadataOptions<'a> {
     pub title: bool,
     pub duration: bool,
     pub genre: bool,
+    pub disc_number: bool,
+    pub track_number: bool,
     pub cover: bool,
     pub lyrics: bool,
     pub file_times: bool,
@@ -134,6 +136,8 @@ impl MetadataOptions<'_> {
             title: true,
             duration: true,
             genre: true,
+            disc_number: true,
+            track_number: true,
             cover: true,
             lyrics: true,
             file_times: true,
@@ -163,6 +167,10 @@ pub struct TrackMetadata {
     pub duration: Option<Duration>,
     /// ID3v2 tag `TCON` or equivalent
     pub genre: Option<String>,
+    /// ID3v2 tag `TPOS` or equivalent
+    pub disc_number: Option<u32>,
+    /// ID3v2 tag `TRCK` or equivalent
+    pub track_number: Option<u32>,
     /// ID3v2 tag `APIC` or equivalent
     pub cover: Option<Picture>,
     /// ID3v2 tags `USLT` or equivalent
@@ -193,7 +201,9 @@ pub fn parse_metadata_from_file(
 ) -> Result<TrackMetadata> {
     let mut parse_options = ParseOptions::new();
 
-    parse_options = parse_options.read_cover_art(options.cover);
+    parse_options = parse_options
+        .read_properties(options.duration)
+        .read_cover_art(options.cover);
 
     let probe = Probe::open(path)?.options(parse_options);
 
@@ -289,6 +299,12 @@ fn handle_tag(tag: &LoftyTag, options: MetadataOptions<'_>, res: &mut TrackMetad
     if options.genre {
         res.genre = tag.genre().map(Cow::into_owned);
     }
+    if options.disc_number {
+        res.disc_number = tag.disk();
+    }
+    if options.track_number {
+        res.track_number = tag.track();
+    }
 
     if options.cover {
         res.cover = tag
@@ -340,4 +356,52 @@ fn get_lyrics_from_tags(tag: &LoftyTag, lyric_frames: &mut Vec<Id3Lyrics>) {
             .to_lowercase()
             .cmp(&b.description.to_lowercase())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use lofty::tag::{Accessor, Tag as LoftyTag, TagType};
+
+    use super::{MetadataOptions, TrackMetadata, handle_tag};
+
+    #[test]
+    fn handle_tag_reads_disc_and_track_numbers_when_enabled() {
+        let mut tag = LoftyTag::new(TagType::Id3v2);
+        tag.set_disk(2);
+        tag.set_track(7);
+
+        let mut res = TrackMetadata::default();
+        handle_tag(
+            &tag,
+            MetadataOptions {
+                disc_number: true,
+                track_number: true,
+                ..Default::default()
+            },
+            &mut res,
+        );
+
+        assert_eq!(res.disc_number, Some(2));
+        assert_eq!(res.track_number, Some(7));
+    }
+
+    #[test]
+    fn handle_tag_skips_disc_and_track_numbers_when_disabled() {
+        let mut tag = LoftyTag::new(TagType::Id3v2);
+        tag.set_disk(2);
+        tag.set_track(7);
+
+        let mut res = TrackMetadata::default();
+        handle_tag(&tag, MetadataOptions::default(), &mut res);
+
+        assert_eq!(res.disc_number, None);
+        assert_eq!(res.track_number, None);
+    }
+
+    #[test]
+    fn metadata_options_all_enables_disc_and_track_numbers() {
+        let all = MetadataOptions::all();
+        assert!(all.disc_number);
+        assert!(all.track_number);
+    }
 }

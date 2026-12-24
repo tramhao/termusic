@@ -20,6 +20,7 @@ doctest = false
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [dependencies]
 ahash.workspace = true
+alphanumeric-sort.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 base64.workspace = true
