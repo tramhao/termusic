@@ -2,6 +2,402 @@
 
 <!--The following ones were manually written before release-plz-->
 
+## [v0.14.0](https://github.com/tramhao/termusic/compare/0.13.2..0.14.0)
+
+Released on: 2026.12.24
+
+### Highlights
+
+This release includes a lot of changes, so here are the most important highlights.
+
+#### Upgraded Playlist
+
+A new custom Component has been made for the `Playlist`(Queue), which improves the usability a lot.
+It also allows for easier customization to our needs.
+
+The playlist, both on the server and the TUI have been changed to only load the track data that is necessary,
+resulting in startup and additions being a lot faster on slower mediums (like HDDs).
+
+#### TUI Coloring
+
+We made a couple of passes through the coloring of the TUI and it should now be a lot more consistent.
+
+Additionally, Catppuccin themes have been added. (Note that existing installs will need to clear existing themes first)
+
+#### Playlist Sorting
+
+A option to sort the current playlist/queue has been added. It can be accessed by default via `,`(comma) keybinding.
+Current sort options:
+- Alphanumeric
+- Most Played
+- Recency
+- First Added / First seen in database
+- Frecency (Frequency + Recency, zoxide like)
+- Duration
+
+#### Change of default Tempo Stretcher for `rusty`
+
+In previous versions we had introduced `soundtouch` as a alternative non-default Tempo Stretcher for the `rusty` backend.
+Now we introduced `wsola` as the default Tempo Stretcher over the naive rodio one. No extra dependencies necessary.
+
+#### TUI CLI subcommands
+
+The TUI now has subcommands for quickly running some changes against a live server, instead of having to fully open the TUI.
+The highlighted subcommands being:
+- next / previous
+- play / pause / toggle-pause
+- volume-up / volume-down
+- speed-up / speed-down
+- seek-forwards / seek-backward
+- restart-track
+- quit
+
+#### Usage of XDG directories
+
+Previously termusic made inconsistent use of XDG directories (or equivalent on other systems).
+Now termusic makes use of `XDG_MUSIC_DIR` instead of static `~/Music` as the default music directory.
+This changes nothing for existing installations.
+
+### Breaking Changes
+
+- Add podcast refresh and playlist sort subcommands ([#750](https://github.com/tramhao/termusic/pull/750))
+  - **BREAKING CHANGE**: move podcast export & import from `termusic CMD` to `termusic podcast CMD`
+
+- *lib::config::v2::tui::theme::styles*: Correctly map "Foreground" and "Background" colors to "Reset" ([#756](https://github.com/tramhao/termusic/pull/756))
+  - **BREAKING CHANGE**: Using the native theme, "Foreground" and "Background" colors are now mapped according to the terminals "Foreground" and "Background" instead of into "White" and "Black".
+
+### Features
+
+- Add podcast refresh and playlist sort subcommands ([#750](https://github.com/tramhao/termusic/pull/750))
+- Change MSRV to 1.90 ([#715](https://github.com/tramhao/termusic/pull/715))
+- Allow customizing the volume step in server config ([#792](https://github.com/tramhao/termusic/pull/792))
+- *cli*: Refactor to use Playback wrapper, add Play/Pause commands ([#733](https://github.com/tramhao/termusic/pull/733))
+- *cli*: Add volumeup/volumedown aliases ([#733](https://github.com/tramhao/termusic/pull/733))
+- *lib*: Add migration 002, DB columns, frecency, upsert fix ([#743](https://github.com/tramhao/termusic/pull/743))
+- *lib*: Expose added_at in TrackRead for first-added sort ([#746](https://github.com/tramhao/termusic/pull/746))
+- *lib*: Add rpc definition for restart track ([#717](https://github.com/tramhao/termusic/pull/717))
+- *lib::config*: Use XDG-style variables for default music paths ([#837](https://github.com/tramhao/termusic/pull/837))
+- *lib::library::SearchTracksDatabase*: Add options to resolve directory and playlist ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library*: Attach a request_id to the search ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library*: Add rpc functions for searching for playlists & directories ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library*: Add rpc function for getting random tracks ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library*: Add track search ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library*: Add database search functions except tracks ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library*: Add service ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::library::SearchDatabaseRequest*: Add text search ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::proto::server*: Add rpc "Info" to fetch server information ([#780](https://github.com/tramhao/termusic/pull/780))
+- *lib::track::full_track*: Add more fields ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::track::full_track*: Load lyric from .lrc file if no embedded exist ([#760](https://github.com/tramhao/termusic/pull/760))
+- *lig::proto::library*: Add function for database scan path ([#830](https://github.com/tramhao/termusic/pull/830))
+- *playback*: Restart current track on SkipPrevious when past configurable threshold ([#739](https://github.com/tramhao/termusic/pull/739))
+- *playback*: Add track cache & track loader ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback*: Implement DB-dependent sort logic and play-count tracking ([#743](https://github.com/tramhao/termusic/pull/743))
+- *playback*: Enable macOS media key support via AppKit run loop ([#726](https://github.com/tramhao/termusic/pull/726))
+- *playback::rusty::source*: Add wsola as a custom speed modifier ([#794](https://github.com/tramhao/termusic/pull/794))
+- *playback::rusty::source::custom_speed*: Change default timestrecher to be wsola ([#798](https://github.com/tramhao/termusic/pull/798))
+- *proto*: Add DB-dependent SortCriterion values ([#743](https://github.com/tramhao/termusic/pull/743))
+- *proto*: Add SortCriterion base values and SortPlaylist RPC ([#746](https://github.com/tramhao/termusic/pull/746))
+- *server*: Add SortPlaylist handler, gRPC client, and sort logic ([#746](https://github.com/tramhao/termusic/pull/746))
+- *server*: Serve library service ([#830](https://github.com/tramhao/termusic/pull/830))
+- *server & playback*: Lazy load playlist value ([#824](https://github.com/tramhao/termusic/pull/824))
+- *tui*: Re-enable playlist title duration again ([#832](https://github.com/tramhao/termusic/pull/832))
+- *tui*: Implement new tracks text search ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Implement grpc random tracks ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Implement directory & playlist search rpc ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Implement grpc track search ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Implement database search via grpc except tracks ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Move database path scanning to server ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Replace TMPTrackLoader with grpc ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Add playlist nerdfont symbols and option for custom symbols ([#752](https://github.com/tramhao/termusic/pull/752))
+- *tui*: Add sort popup with DB-dependent criteria and UX polish ([#743](https://github.com/tramhao/termusic/pull/743))
+- *tui*: Add playlist sort popup with key bindings ([#746](https://github.com/tramhao/termusic/pull/746))
+- *tui*: Add help description for restart track ([#717](https://github.com/tramhao/termusic/pull/717))
+- *tui*: Subscribe to key event for restart track ([#717](https://github.com/tramhao/termusic/pull/717))
+- *tui*: Add config editor option for restart track ([#717](https://github.com/tramhao/termusic/pull/717))
+- *tui*: Define & link client function to keybinding for restart track ([#717](https://github.com/tramhao/termusic/pull/717))
+- *tui*: Add Catppuccin themes (latte, frappe, macchiato, mocha) ([#732](https://github.com/tramhao/termusic/pull/732))
+- *tui*: Define keybinding for restart track ([#717](https://github.com/tramhao/termusic/pull/717))
+- *tui::ui*: Lazy load playlist values ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::components::config_editor::general*: Add field for volume_step ([#840](https://github.com/tramhao/termusic/pull/840))
+- *tui::ui::components::database*: Debounce and cancel old requests ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui::ui::components::playlist*: Grey-out previously played entries in specific loop modes ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::playlist*: Create new custom component for better handling ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::search_data_loading*: Add component ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::model::tmp_trackloader*: Add cancel options ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::model::tmp_trackloader*: Add function to load data which is not cached ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::server_req_actor*: Add a taskpool for parallel requests ([#836](https://github.com/tramhao/termusic/pull/836))
+- *tui::ui::server_req_actor*: Add "library" service ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui::ui::track_cache*: Add function to get track with special notify ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::track_cache*: Add module ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::track_id*: Add module ([#785](https://github.com/tramhao/termusic/pull/785))
+
+### Bug Fixes
+
+- Persist sort order and restore album cover on popup dismiss ([#746](https://github.com/tramhao/termusic/pull/746))
+- Add "mp4" as supported filetype ([#724](https://github.com/tramhao/termusic/pull/724))
+- *cli*: Address review feedback - remove ToggleGapless, remove stop alias, use RunningStatus, print results ([#733](https://github.com/tramhao/termusic/pull/733))
+- *cli*: Satisfy clippy if_not_else lint ([#733](https://github.com/tramhao/termusic/pull/733))
+- *lib*: Send a User-Agent for podcast feed and episode download requests ([#804](https://github.com/tramhao/termusic/pull/804))
+- *lib*: Enable foreign keys on all database connections ([#803](https://github.com/tramhao/termusic/pull/803))
+- *lib*: Add context on which database the migration failed ([#764](https://github.com/tramhao/termusic/pull/764))
+- *lib::config::v2::tui::theme::styles*: Correctly map "Foreground" and "Background" colors to "Reset" ([#756](https://github.com/tramhao/termusic/pull/756))
+- *lib::config::v2::tui::theme::styles*: Change "Progress"'s foreground color to also be "foreground" ([#704](https://github.com/tramhao/termusic/pull/704))
+- *lib::new_database::migrate*: Add config field "last_updated_with" ([#781](https://github.com/tramhao/termusic/pull/781))
+- *lib::new_database::migrate*: Serialize concurrent library database migrations ([#778](https://github.com/tramhao/termusic/pull/778))
+- *lib::podcast::download_file*: Use a BufWriter ([#833](https://github.com/tramhao/termusic/pull/833))
+- *lib::proto::library*: Rename returned TrackResponse to GetTrackResponse ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::songtag::lrc*: Change to allow missing milliseconds in time parsing ([#806](https://github.com/tramhao/termusic/pull/806))
+- *lib::track::full_track*: Return empty LyricData instead of error ([#761](https://github.com/tramhao/termusic/pull/761))
+- *lib::track::read_metadata*: Support reading unsynced lyric frames from id3v2 (mp3) again ([#761](https://github.com/tramhao/termusic/pull/761))
+- *lib::xywh*: Fit cover size to terminal width and height ([#826](https://github.com/tramhao/termusic/pull/826))
+- *playback*: Write cover art to temp file for MPRIS Now Playing ([#726](https://github.com/tramhao/termusic/pull/726))
+- *playback*: Fix mpris & discord to show "Stopped" state correctly ([#719](https://github.com/tramhao/termusic/pull/719))
+- *playback,server*: Reset next_track_index after shuffle & sort_by_mode ([#748](https://github.com/tramhao/termusic/pull/748))
+- *playback::backends::rusty*: Send a User-Agent for podcast and radio streams ([#804](https://github.com/tramhao/termusic/pull/804))
+- *playback::backends::rusty*: Dont panic on cpal error, log it instead ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback::mpris*: Reduce position / progress flicker on PAUSE ([#719](https://github.com/tramhao/termusic/pull/719))
+- *playback::mpris*: Reduce position / progress flicker on RESUME ([#719](https://github.com/tramhao/termusic/pull/719))
+- *playback::mpris*: Dont set Running Status in "set_track" ([#719](https://github.com/tramhao/termusic/pull/719))
+- *playback::mpv*: Resume backend after loading new track when previously paused ([#744](https://github.com/tramhao/termusic/pull/744))
+- *playback::playlist*: Continue correctly after swapping current track positions ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback::playlist::shuffle*: Mark playlist as modified ([#746](https://github.com/tramhao/termusic/pull/746))
+- *playback::playlist::sort_by_mode*: Restore tracks on error ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::rusty*: Remove "radio_downloaded" ([#801](https://github.com/tramhao/termusic/pull/801))
+- *playback::rusty::decoder::decode_loop*: Use "Packet::pts" over "Packet::dts" ([#791](https://github.com/tramhao/termusic/pull/791))
+- *playback::rusty::source::soundtouch*: In bypass, take CHANNEL amount at once and output that before transitioning ([#794](https://github.com/tramhao/termusic/pull/794))
+- *playback::rusty::source::wsola*: Implement 1.0 speed bypass ([#794](https://github.com/tramhao/termusic/pull/794))
+- *server*: Play specific track is now working again ([#697](https://github.com/tramhao/termusic/pull/697))
+- *server*: Increase stream capacity to 64 events ([#749](https://github.com/tramhao/termusic/pull/749))
+- *server::player_eos*: Take enqueued status ([#824](https://github.com/tramhao/termusic/pull/824))
+- *server::start_playlist_save_interval*: Avoid deadlock by using dedicated blocking threadpool ([#824](https://github.com/tramhao/termusic/pull/824))
+- *tui*: Preserve Kitty cover art aspect ratio ([#811](https://github.com/tramhao/termusic/pull/811))
+- *tui*: Dont change terminal mode before logger is adapted ([#800](https://github.com/tramhao/termusic/pull/800))
+- *tui*: Refuse to start if the tui binary is part of the termusic workspace, but no server binary is present ([#779](https://github.com/tramhao/termusic/pull/779))
+- *tui*: Add fallback log information if no server logs could be collected during startup ([#772](https://github.com/tramhao/termusic/pull/772))
+- *tui*: Wait until the last events are send to the server before exiting ([#735](https://github.com/tramhao/termusic/pull/735))
+- *tui*: Retain Kitty cover sizing limits ([#811](https://github.com/tramhao/termusic/pull/811))
+- *tui,server,playback*: Address review nits ([#746](https://github.com/tramhao/termusic/pull/746))
+- *tui::ui*: Add selected track on enter in database search ([#839](https://github.com/tramhao/termusic/pull/839))
+- *tui::ui*: Adjust some cache loading defaults to have more cached ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui*: Add msg reload theme for non-remount components ([#768](https://github.com/tramhao/termusic/pull/768))
+- *tui::ui::components*: Send a User-Agent for podcast search and image requests ([#804](https://github.com/tramhao/termusic/pull/804))
+- *tui::ui::components*: Change all search results to use a consistent "No matches" table ([#783](https://github.com/tramhao/termusic/pull/783))
+- *tui::ui::components*: Fix remainder of components not setting "inactive(bg)" ([#769](https://github.com/tramhao/termusic/pull/769))
+- *tui::ui::components*: Log errors when fetching lyrics ([#761](https://github.com/tramhao/termusic/pull/761))
+- *tui::ui::components*: Common footer styling ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components*: Fix "List" having changed their Attribute and Value type ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components*: Change highlight REVERSE to be the same as before tuirealm 4.0 ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components*: Change highlight coloring to be the same as before tuirealm 4.0 ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::config_editor*: Actually save theme style value from "important popup" and "fallback" to the config ([#725](https://github.com/tramhao/termusic/pull/725))
+- *tui::ui::components::config_editor*: Consistently use "fallback" style ([#725](https://github.com/tramhao/termusic/pull/725))
+- *tui::ui::components::config_editor::color*: Cycle up/down focus within color pane items instead of wrapping into the theme select table ([#734](https://github.com/tramhao/termusic/pull/734))
+- *tui::ui::components::config_editor::general*: Have color for selected highlight ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::config_editor::general*: Change inactive inputs to not reset ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::database*: Change database search to use exact names ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::components::database*: Change default text to indicate that no search was done yet ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::database::database_add_all_results*: Make sure tracks are unique ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::components::database::database_update_search_tracks*: Handle "None" being returned ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::components::labels::DownloadSpinner*: Dont step if not shown ([#784](https://github.com/tramhao/termusic/pull/784))
+- *tui::ui::components::lyric*: Increase max title length ([#795](https://github.com/tramhao/termusic/pull/795))
+- *tui::ui::components::orx_music_library*: Change search to actually show a message if no matches ([#783](https://github.com/tramhao/termusic/pull/783))
+- *tui::ui::components::orx_music_library*: Fix "MusicLibData::new" not actually using the verified "cell" ([#766](https://github.com/tramhao/termusic/pull/766))
+- *tui::ui::components::playlist*: Always try to clamp the view ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::playlist*: Fix re-select after shuffle ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::playlist*: Reset offset once list clears ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::playlist::playlist_add*: Filter-out directories as those are invalid paths for "PlaylistAdd" ([#749](https://github.com/tramhao/termusic/pull/749))
+- *tui::ui::components::playlist::playlist_comp*: Fix accidental conditions being wrongly evaluated ([#787](https://github.com/tramhao/termusic/pull/787))
+- *tui::ui::components::podcast*: Change search to actually show a message if no matches ([#783](https://github.com/tramhao/termusic/pull/783))
+- *tui::ui::components::popups::message*: Fix never unmounting message ([#784](https://github.com/tramhao/termusic/pull/784))
+- *tui::ui::components::tag_editor::te_input*: Change to not reset broder color on unfocused ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::xywh::fetch_podcast_image*: Remove intermediate lofty image parsing ([#737](https://github.com/tramhao/termusic/pull/737))
+- *tui::ui::model::playlist*: Update "current track index" on swap ([#711](https://github.com/tramhao/termusic/pull/711))
+- *tui::ui::model::playlist*: Update "current track index" on delete ([#711](https://github.com/tramhao/termusic/pull/711))
+- *tui::ui::model::update*: Always reload all things on "TrackChanged" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *tui::ui::server_req_actor::handle_library_gettracks*: Try loading from cache again ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui::ui::track_cache*: Use a weak sender ([#830](https://github.com/tramhao/termusic/pull/830))
+
+### Performance
+
+- *lib::new_database::artist_ops::get_all_artists_like*: Use cached statement ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::run*: De-duplicate "ForceRedraw" messages ([#785](https://github.com/tramhao/termusic/pull/785))
+
+### Dependencies
+
+- *lib::prost-types*: Add dependency ([#830](https://github.com/tramhao/termusic/pull/830))
+- *pinyin*: Move to only be in tui ([#737](https://github.com/tramhao/termusic/pull/737))
+- *playback*: Upgrade to symphonia "0.6.0" ([#697](https://github.com/tramhao/termusic/pull/697))
+- *playback::assert_fs*: Add dev-dependency ([#749](https://github.com/tramhao/termusic/pull/749))
+- *playback::async-ringbuf*: Remove unused dependency ([#800](https://github.com/tramhao/termusic/pull/800))
+- *playback::async-trait*: Remove dependency ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback::criterion*: Remove unused dependency ([#800](https://github.com/tramhao/termusic/pull/800))
+- *playback::indoc*: Add dev-dependency ([#749](https://github.com/tramhao/termusic/pull/749))
+- *playback::predicates*: Add dev-dependency ([#749](https://github.com/tramhao/termusic/pull/749))
+- *playback::rodio-async-sync-bridge*: Update to 0.2.0 ([#800](https://github.com/tramhao/termusic/pull/800))
+- *playback::rodio-async-sync-bridge*: Add dependency ([#800](https://github.com/tramhao/termusic/pull/800))
+- *playback::wsola*: Add dependency ([#794](https://github.com/tramhao/termusic/pull/794))
+- *server::shellexpand & walkdir*: Add dependency ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tuirealm*: Update to 4.1.0 ([#704](https://github.com/tramhao/termusic/pull/704))
+
+### Miscellaneous Tasks
+
+- Remove shellexpand from tui & server ([#837](https://github.com/tramhao/termusic/pull/837))
+- Update crate descriptions & basic README outline ([#801](https://github.com/tramhao/termusic/pull/801))
+- *Cargo.toml*: Move outdated extra version info ([#737](https://github.com/tramhao/termusic/pull/737))
+- *Cargo.toml*: Remove feature "rusty-simd" as it is now enabled by default ([#697](https://github.com/tramhao/termusic/pull/697))
+- *Cargo.toml*: Remove transistive "cc" dependency workaround ([#704](https://github.com/tramhao/termusic/pull/704))
+- *Cargo.toml*: Move "objc2" dependency to workspace list ([#737](https://github.com/tramhao/termusic/pull/737))
+- *cargo.toml*: Remove redundant "homepage" ([#801](https://github.com/tramhao/termusic/pull/801))
+- *lib::Cargo.toml*: Remove "alphanumeric-sort" dependency ([#737](https://github.com/tramhao/termusic/pull/737))
+- *lib::Cargo.toml*: Remove "wildmatch" dependency ([#737](https://github.com/tramhao/termusic/pull/737))
+- *lib::Cargo.toml*: Remove "unicode-width" dependency ([#737](https://github.com/tramhao/termusic/pull/737))
+- *lib::Cargo.toml*: Remove "textwrap" dependency ([#737](https://github.com/tramhao/termusic/pull/737))
+- *lib::Cargo.toml*: Remove "escaper" dependency ([#737](https://github.com/tramhao/termusic/pull/737))
+- *playback::rusty::source*: Remove unused "sonic" rust rewrite ([#794](https://github.com/tramhao/termusic/pull/794))
+
+### Refactor
+
+- Fix clippy issue ([#837](https://github.com/tramhao/termusic/pull/837))
+- Remove a bunch of Track -> TrackId convertion expects ([#824](https://github.com/tramhao/termusic/pull/824))
+- Move "TrackId" struct to lib ([#824](https://github.com/tramhao/termusic/pull/824))
+- Move protobuf server and client into sub-folders ([#773](https://github.com/tramhao/termusic/pull/773))
+- Move "frecency_score" to playback ([#749](https://github.com/tramhao/termusic/pull/749))
+- More information about seek commands and errors ([#790](https://github.com/tramhao/termusic/pull/790))
+- *lib*: Document some functions regarding metadata & lyric ([#761](https://github.com/tramhao/termusic/pull/761))
+- *lib::build*: Recursively collect proto file ([#830](https://github.com/tramhao/termusic/pull/830))
+- *lib::config::v2*: Use FromStr over TryFrom<&str> ([#845](https://github.com/tramhao/termusic/pull/845))
+- *lib::podcast::db*: Change to be share & clonable ([#784](https://github.com/tramhao/termusic/pull/784))
+- *lib::proto*: Split queue(playlist) commands into separate file ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto*: Split stream commands into separate file ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto*: Split server-level commands into separate file ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto*: Rename the service to "PlayerControl" ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto*: Move some common types into separate file ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto*: Change main player to be in the "termusic" namespace ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto*: Remove "title" and "duration" info from "PlaylistAddTrack" ([#749](https://github.com/tramhao/termusic/pull/749))
+- *lib::proto::player*: Change seeking to be a single call ([#774](https://github.com/tramhao/termusic/pull/774))
+- *lib::proto::player*: Change speed setting to be a single call ([#774](https://github.com/tramhao/termusic/pull/774))
+- *lib::proto::player*: Change volume setting to be a single call ([#774](https://github.com/tramhao/termusic/pull/774))
+- *lib::proto::player*: Allow setting specific running state ([#774](https://github.com/tramhao/termusic/pull/774))
+- *lib::proto::player*: Remove response type from seek requests ([#773](https://github.com/tramhao/termusic/pull/773))
+- *lib::proto::queue*: Change "ChangeLoopMode" to allow setting specific mode ([#774](https://github.com/tramhao/termusic/pull/774))
+- *lib::proto::stream*: Change "add_track" to return multiple ([#774](https://github.com/tramhao/termusic/pull/774))
+- *lib::taskpool*: Add function to get a child cancel token ([#785](https://github.com/tramhao/termusic/pull/785))
+- *lib::track*: Move metadata fetching to own module ([#749](https://github.com/tramhao/termusic/pull/749))
+- *lib::track*: Move duration formatting to own module ([#749](https://github.com/tramhao/termusic/pull/749))
+- *lib::track*: Move to module directory ([#749](https://github.com/tramhao/termusic/pull/749))
+- *lib::track::full_tack*: Remove unused "new" functions ([#824](https://github.com/tramhao/termusic/pull/824))
+- *lib::track::full_track*: Clarify "get_lyrics" types ([#761](https://github.com/tramhao/termusic/pull/761))
+- *lib::track::full_track*: Use TrackId checks ([#824](https://github.com/tramhao/termusic/pull/824))
+- *lib::track::track_id*: Move checks to separate function ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback*: Move "RunInfo" to own module ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback*: Move "PlayerCmd" to own module ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback*: Move "PlayerTrait" to own module ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback*: Move "current_track" tracking out of "Playlist" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback*: Move "RunningStatus" out of "Playlist" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback / server*: Move database creation to main instead of GeneralPlayer ([#830](https://github.com/tramhao/termusic/pull/830))
+- *playback::GeneralPlayer*: Remove need for "current_track_updated" tracking ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback::GeneralPlayer*: Dont impl "PlayerTrait" ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback::PlayerCmd*: Remove unused variant "GetProgress" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback::PlayerTrait*: Inline fn "add_volume" and "add_speed" ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback::PlayerTrait*: Inline fn "position" ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback::PlayerTrait*: Remove "async-trait" ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback::player_cmd*: Remove "ReloadTracks" command ([#790](https://github.com/tramhao/termusic/pull/790))
+- *playback::playlist*: Rename "find_index_from_file" to "find_index_for_track" ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::playlist*: Remove unused "remove" function ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::playlist*: Remove unused "load_from_grpc" function ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::playlist*: Remove unused "add_track" function ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::playlist*: Remove unused "add_playlist" function ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::playlist*: Remove unused "add_episode" function ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::playlist*: Move save to file & load from file to own module ([#749](https://github.com/tramhao/termusic/pull/749))
+- *playback::playlist*: Move sorting to own module ([#749](https://github.com/tramhao/termusic/pull/749))
+- *playback::playlist*: Move to module directory ([#749](https://github.com/tramhao/termusic/pull/749))
+- *playback::playlist*: Remove unused "swap_(up|down)" functions ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback::playlist*: Use more understandable functions ([#711](https://github.com/tramhao/termusic/pull/711))
+- *playback::playlist::save_load::load*: Dont fetch all episodes of all podcasts ([#817](https://github.com/tramhao/termusic/pull/817))
+- *playback::playlist::sort_by_mode*: Reduce need for title cloning ([#746](https://github.com/tramhao/termusic/pull/746))
+- *playback::playlist::sort_by_mode*: Reduce cloning of each value ([#746](https://github.com/tramhao/termusic/pull/746))
+- *playback::playlist::sort_scored*: Reduce code duplication ([#746](https://github.com/tramhao/termusic/pull/746))
+- *playback::rusty*: Replace async-ring with external crate ([#800](https://github.com/tramhao/termusic/pull/800))
+- *playback::rusty*: Abstract away the audio buffer ([#697](https://github.com/tramhao/termusic/pull/697))
+- *playback::rusty::async_ring*: Change "Result<T, ()>" to "Option<T>" ([#759](https://github.com/tramhao/termusic/pull/759))
+- *playback::rusty::source*: Move soundtouch to be a single file ([#794](https://github.com/tramhao/termusic/pull/794))
+- *playback::track_cache*: Remove pinned tracks ([#824](https://github.com/tramhao/termusic/pull/824))
+- *playback::track_cache*: Change "pinned" to be a simple HashMap ([#824](https://github.com/tramhao/termusic/pull/824))
+- *server*: Create podcast database once ([#824](https://github.com/tramhao/termusic/pull/824))
+- *server*: Remove immediate progress setting for "PlayerStats" after seek ([#711](https://github.com/tramhao/termusic/pull/711))
+- *server*: Remove need to store gapless in "PlayerStats" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *server*: Remove need to store speed in "PlayerStats" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *server*: Remove need to store volume in "PlayerStats" ([#711](https://github.com/tramhao/termusic/pull/711))
+- *server::services*: Dont clone commands, as they are included in the error ([#801](https://github.com/tramhao/termusic/pull/801))
+- *server::services::library*: Remove unused "command" fn ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Move "TuiCmdSender" to the actor itself ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui*: Move the stderr logging disable to be later ([#780](https://github.com/tramhao/termusic/pull/780))
+- *tui*: Change actual playlist to be shared ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui*: Move playlist component to folder ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui*: Remove vendoring of "ProgressBar" ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::clients*: Change all Consumers to be clone-able ([#836](https://github.com/tramhao/termusic/pull/836))
+- *tui::main*: Use endpoints instead of creating a service directly ([#773](https://github.com/tramhao/termusic/pull/773))
+- *tui::ui*: Remove unnecessary intermediate function ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components*: Move search related things to search module ([#783](https://github.com/tramhao/termusic/pull/783))
+- *tui::ui::components*: Change some simple umount to be ignored ([#771](https://github.com/tramhao/termusic/pull/771))
+- *tui::ui::components*: Change all umount operations to not have a "mounted" check ([#771](https://github.com/tramhao/termusic/pull/771))
+- *tui::ui::components*: Change to have a consistent umount return signature ([#771](https://github.com/tramhao/termusic/pull/771))
+- *tui::ui::components*: Move remainder stray "umount" / "mount" operations to their components ([#771](https://github.com/tramhao/termusic/pull/771))
+- *tui::ui::components*: Change remainder "assert!" mount / remount / umount into results ([#771](https://github.com/tramhao/termusic/pull/771))
+- *tui::ui::components*: Use the subscription api for ReloadTheme propagation ([#770](https://github.com/tramhao/termusic/pull/770))
+- *tui::ui::components*: Remove vendoing of "Input" properly ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::config_editor::color*: Change a "todo!" into a "unimplemented!" ([#783](https://github.com/tramhao/termusic/pull/783))
+- *tui::ui::components::config_editor::key_combo*: Make use of CommonProps ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::config_editor::view*: Reduce duplication for the "general" view ([#737](https://github.com/tramhao/termusic/pull/737))
+- *tui::ui::components::database*: Remove unncessary vector creating and extends ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::components::database*: Change all search criteria functions to use a similar style ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::components::database::database_get_tracks_by_criteria*: Split into multiple functions ([#817](https://github.com/tramhao/termusic/pull/817))
+- *tui::ui::components::labels*: Make use of manual spinner stepping ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::components::lyric*: Reduce need of a variable ([#783](https://github.com/tramhao/termusic/pull/783))
+- *tui::ui::components::playlist*: Remove old Table code ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::playlist*: Change impl to be 2 traits for acquire and work ([#745](https://github.com/tramhao/termusic/pull/745))
+- *tui::ui::components::podcast*: Move mounting logic to be within the same file ([#770](https://github.com/tramhao/termusic/pull/770))
+- *tui::ui::components::popups*: Cleanup exports ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::components::popups::general_search*: Reduce "Matchable" impls ([#784](https://github.com/tramhao/termusic/pull/784))
+- *tui::ui::components::tag_editor::te_counter_delete_lyric*: Make use of CommonProps ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::model*: Remove Database from being connected ([#830](https://github.com/tramhao/termusic/pull/830))
+- *tui::ui::model::check_enough_cached*: Reduce complexity ([#824](https://github.com/tramhao/termusic/pull/824))
+- *tui::ui::model::ports::stream_events*: Make use of port errors ([#704](https://github.com/tramhao/termusic/pull/704))
+- *tui::ui::model::tmp_trackloader*: Change "PinnedVec" to be "HashSet" ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::model::tmp_trackloader*: Add temporary module ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::model::update*: Pass messages by value where better ([#784](https://github.com/tramhao/termusic/pull/784))
+- *tui::ui::msg::Msg*: Remove "Eq" requirement and impl ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::msg::NotificationMsg*: Use Arc<str> over String ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::msg::NotificationMsg*: Use Arc<str> over String ([#784](https://github.com/tramhao/termusic/pull/784))
+- *tui::ui::run*: Print a message on abnormal message counts ([#835](https://github.com/tramhao/termusic/pull/835))
+- *tui::ui::server_req_actor*: Attach a Cancel token for Duration requests ([#836](https://github.com/tramhao/termusic/pull/836))
+- *tui::ui::server_req_actor*: Move durations fetching to separate function ([#836](https://github.com/tramhao/termusic/pull/836))
+- *tui::ui::server_req_actor*: Batch together many single track loads ([#835](https://github.com/tramhao/termusic/pull/835))
+- *tui::ui::track_cache*: Track in-flight requests ([#835](https://github.com/tramhao/termusic/pull/835))
+- *tui::ui::track_cache*: Change "pinned" to be a HashMap ([#824](https://github.com/tramhao/termusic/pull/824))
+- *tui::ui::track_cache*: Change "insert*" functions to return the track value ([#785](https://github.com/tramhao/termusic/pull/785))
+- *tui::ui::track_cache*: Add public MIN_CACHE_SIZE const and capacity function ([#785](https://github.com/tramhao/termusic/pull/785))
+
+### Testing
+
+- *lib*: Share temporary-directory helper ([#803](https://github.com/tramhao/termusic/pull/803))
+- *playback::playlist::save_load*: Add tests ([#749](https://github.com/tramhao/termusic/pull/749))
+- *tui::ui::components::playlist::playlist_mock*: Add very basic test ([#745](https://github.com/tramhao/termusic/pull/745))
+
+### Documentation
+
+- *README*: Note that libopus is not required on windows ([#838](https://github.com/tramhao/termusic/pull/838))
+
+### Other (unconventional)
+
+- Fix clippy::manual_filter lint in tui/build.rs and server/build.rs ([#741](https://github.com/tramhao/termusic/pull/741))
+- Add CLI media control commands (next, toggle-pause, volume, etc.) ([#733](https://github.com/tramhao/termusic/pull/733))
+- Implement dir entries filter by the audio mime type #727 ([#730](https://github.com/tramhao/termusic/pull/730))
+
+### Commit Statistics
+
+- 300 commit(s) contributed to the release.
+- 232 day(s) passed between releases.
+
 ## [v0.13.2]
 - Released on: May 6, 2026.
 - Change: updated MSRV to 1.88.
