@@ -6,6 +6,58 @@
 
 Released on: 2026.12.24
 
+### Highlights
+
+This release includes a lot of changes, so here are the most important highlights.
+
+#### Upgraded Playlist
+
+A new custom Component has been made for the `Playlist`(Queue), which improves the usability a lot.
+It also allows for easier customization to our needs.
+
+The playlist, both on the server and the TUI have been changed to only load the track data that is necessary,
+resulting in startup and additions being a lot faster on slower mediums (like HDDs).
+
+#### TUI Coloring
+
+We made a couple of passes through the coloring of the TUI and it should now be a lot more consistent.
+
+Additionally, Catppuccin themes have been added. (Note that existing installs will need to clear existing themes first)
+
+#### Playlist Sorting
+
+A option to sort the current playlist/queue has been added. It can be accessed by default via `,`(comma) keybinding.
+Current sort options:
+- Alphanumeric
+- Most Played
+- Recency
+- First Added / First seen in database
+- Frecency (Frequency + Recency, zoxide like)
+- Duration
+
+#### Change of default Tempo Stretcher for `rusty`
+
+In previous versions we had introduced `soundtouch` as a alternative non-default Tempo Stretcher for the `rusty` backend.
+Now we introduced `wsola` as the default Tempo Stretcher over the naive rodio one. No extra dependencies necessary.
+
+#### TUI CLI subcommands
+
+The TUI now has subcommands for quickly running some changes against a live server, instead of having to fully open the TUI.
+The highlighted subcommands being:
+- next / previous
+- play / pause / toggle-pause
+- volume-up / volume-down
+- speed-up / speed-down
+- seek-forwards / seek-backward
+- restart-track
+- quit
+
+#### Usage of XDG directories
+
+Previously termusic made inconsistent use of XDG directories (or equivalent on other systems).
+Now termusic makes use of `XDG_MUSIC_DIR` instead of static `~/Music` as the default music directory.
+This changes nothing for existing installations.
+
 ### Breaking Changes
 
 - Add podcast refresh and playlist sort subcommands ([#750](https://github.com/tramhao/termusic/pull/750))
