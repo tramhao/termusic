@@ -121,10 +121,9 @@ impl Model {
                     player.gapless,
                 ),
                 MediaTypesSimple::Podcast => {
-                    let title = track.as_track().map_or_else(
-                        || "Loading...",
-                        |track| track.title().unwrap_or("Unknown title"),
-                    );
+                    let title = track.as_track().map_or("Loading...", |track| {
+                        track.title().unwrap_or("Unknown title")
+                    });
 
                     title_format(
                         self.playback.status(),

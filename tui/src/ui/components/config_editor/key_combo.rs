@@ -693,184 +693,6 @@ impl Component for KeyCombo {
     }
 }
 
-#[cfg(test)]
-mod test {
-
-    use super::*;
-
-    use pretty_assertions::assert_eq;
-
-    use tuirealm::props::{HorizontalAlignment, PropPayload, PropValue, Title};
-
-    #[test]
-    fn test_components_select_states() {
-        let mut states: SelectStates = SelectStates::default();
-        assert_eq!(states.selected, 0);
-        assert_eq!(states.choices.len(), 0);
-        assert_eq!(states.tab_open, false);
-        let choices = [
-            "lemon".to_string(),
-            "strawberry".to_string(),
-            "vanilla".to_string(),
-            "chocolate".to_string(),
-        ]
-        .to_vec();
-        states.set_choices(choices);
-        assert_eq!(states.selected, 0);
-        assert_eq!(states.choices.len(), 4);
-        // Move
-        states.prev_choice(false);
-        assert_eq!(states.selected, 0);
-        states.next_choice(false);
-        // Tab is closed!!!
-        assert_eq!(states.selected, 0);
-        states.open_tab();
-        assert_eq!(states.is_tab_open(), true);
-        // Now we can move
-        states.next_choice(false);
-        assert_eq!(states.selected, 1);
-        states.next_choice(false);
-        assert_eq!(states.selected, 2);
-        // Forward overflow
-        states.next_choice(false);
-        states.next_choice(false);
-        assert_eq!(states.selected, 3);
-        states.prev_choice(false);
-        assert_eq!(states.selected, 2);
-        // Close tab
-        states.close_tab();
-        assert_eq!(states.is_tab_open(), false);
-        states.prev_choice(false);
-        assert_eq!(states.selected, 2);
-        // Update
-        let choices = ["lemon".to_string(), "strawberry".to_string()].to_vec();
-        states.set_choices(choices);
-        assert_eq!(states.selected, 1); // Move to first index available
-        assert_eq!(states.choices.len(), 2);
-        let choices = Vec::new();
-        states.set_choices(choices);
-        assert_eq!(states.selected, 0); // Move to first index available
-        assert_eq!(states.choices.len(), 0);
-        // Rewind
-        let choices = [
-            "lemon".to_string(),
-            "strawberry".to_string(),
-            "vanilla".to_string(),
-            "chocolate".to_string(),
-        ]
-        .to_vec();
-        states.set_choices(choices);
-        states.open_tab();
-        assert_eq!(states.selected, 0);
-        states.prev_choice(true);
-        assert_eq!(states.selected, 3);
-        states.next_choice(true);
-        assert_eq!(states.selected, 0);
-        states.next_choice(true);
-        assert_eq!(states.selected, 1);
-        states.prev_choice(true);
-        assert_eq!(states.selected, 0);
-        // Cancel tab
-        states.close_tab();
-        states.select(2);
-        states.open_tab();
-        states.prev_choice(true);
-        states.prev_choice(true);
-        assert_eq!(states.selected, 0);
-        states.cancel_tab();
-        assert_eq!(states.selected, 2);
-        assert_eq!(states.is_tab_open(), false);
-    }
-
-    #[test]
-    fn test_components_select() {
-        // Make component
-        let mut component = KeyCombo::default()
-            .foreground(Color::Red)
-            .background(Color::Black)
-            .borders(Borders::default())
-            .highlight_style(CommonHighlight::default().style.bg(Color::Red))
-            .highlight_str(">>")
-            .title(
-                Title::from(" C'est oui ou bien c'est non? ")
-                    .alignment(HorizontalAlignment::Center),
-            )
-            .choices(["Oui!", "Non", "Peut-être"])
-            .value(1, "")
-            .rewind(false);
-        assert_eq!(component.states.is_tab_open(), false);
-        component.states.open_tab();
-        assert_eq!(component.states.is_tab_open(), true);
-        component.states.close_tab();
-        assert_eq!(component.states.is_tab_open(), false);
-        // Update
-        component.attr(
-            Attribute::Value,
-            AttrValue::Payload(PropPayload::Single(PropValue::Usize(2))),
-        );
-        // Get value
-        assert_eq!(component.state(), State::Single(StateValue::Usize(2)));
-        // Open tab
-        component.states.open_tab();
-        // Events
-        // Move cursor
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Up)),
-            CmdResult::Changed(State::Single(StateValue::Usize(1))),
-        );
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Up)),
-            CmdResult::Changed(State::Single(StateValue::Usize(0))),
-        );
-        // Upper boundary
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Up)),
-            CmdResult::Changed(State::Single(StateValue::Usize(0))),
-        );
-        // Move down
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Down)),
-            CmdResult::Changed(State::Single(StateValue::Usize(1))),
-        );
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Down)),
-            CmdResult::Changed(State::Single(StateValue::Usize(2))),
-        );
-        // Lower boundary
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Down)),
-            CmdResult::Changed(State::Single(StateValue::Usize(2))),
-        );
-        // Press enter
-        assert_eq!(
-            component.perform(Cmd::Submit),
-            CmdResult::Submit(State::Single(StateValue::Usize(2))),
-        );
-        // Tab should be closed
-        assert_eq!(component.states.is_tab_open(), false);
-        // Re open
-        assert_eq!(
-            component.perform(Cmd::Submit),
-            CmdResult::Changed(State::None)
-        );
-        assert_eq!(component.states.is_tab_open(), true);
-        // Move arrows
-        assert_eq!(
-            component.perform(Cmd::Submit),
-            CmdResult::Submit(State::Single(StateValue::Usize(2))),
-        );
-        assert_eq!(component.states.is_tab_open(), false);
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Down)),
-            CmdResult::NoChange
-        );
-        assert_eq!(
-            component.perform(Cmd::Move(Direction::Up)),
-            CmdResult::NoChange
-        );
-    }
-}
-
 #[derive(Component)]
 struct KEModifierSelect {
     component: KeyCombo,
@@ -2518,5 +2340,183 @@ impl Model {
         )))?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test {
+
+    use super::*;
+
+    use pretty_assertions::assert_eq;
+
+    use tuirealm::props::{HorizontalAlignment, PropPayload, PropValue, Title};
+
+    #[test]
+    fn test_components_select_states() {
+        let mut states: SelectStates = SelectStates::default();
+        assert_eq!(states.selected, 0);
+        assert_eq!(states.choices.len(), 0);
+        assert_eq!(states.tab_open, false);
+        let choices = [
+            "lemon".to_string(),
+            "strawberry".to_string(),
+            "vanilla".to_string(),
+            "chocolate".to_string(),
+        ]
+        .to_vec();
+        states.set_choices(choices);
+        assert_eq!(states.selected, 0);
+        assert_eq!(states.choices.len(), 4);
+        // Move
+        states.prev_choice(false);
+        assert_eq!(states.selected, 0);
+        states.next_choice(false);
+        // Tab is closed!!!
+        assert_eq!(states.selected, 0);
+        states.open_tab();
+        assert_eq!(states.is_tab_open(), true);
+        // Now we can move
+        states.next_choice(false);
+        assert_eq!(states.selected, 1);
+        states.next_choice(false);
+        assert_eq!(states.selected, 2);
+        // Forward overflow
+        states.next_choice(false);
+        states.next_choice(false);
+        assert_eq!(states.selected, 3);
+        states.prev_choice(false);
+        assert_eq!(states.selected, 2);
+        // Close tab
+        states.close_tab();
+        assert_eq!(states.is_tab_open(), false);
+        states.prev_choice(false);
+        assert_eq!(states.selected, 2);
+        // Update
+        let choices = ["lemon".to_string(), "strawberry".to_string()].to_vec();
+        states.set_choices(choices);
+        assert_eq!(states.selected, 1); // Move to first index available
+        assert_eq!(states.choices.len(), 2);
+        let choices = Vec::new();
+        states.set_choices(choices);
+        assert_eq!(states.selected, 0); // Move to first index available
+        assert_eq!(states.choices.len(), 0);
+        // Rewind
+        let choices = [
+            "lemon".to_string(),
+            "strawberry".to_string(),
+            "vanilla".to_string(),
+            "chocolate".to_string(),
+        ]
+        .to_vec();
+        states.set_choices(choices);
+        states.open_tab();
+        assert_eq!(states.selected, 0);
+        states.prev_choice(true);
+        assert_eq!(states.selected, 3);
+        states.next_choice(true);
+        assert_eq!(states.selected, 0);
+        states.next_choice(true);
+        assert_eq!(states.selected, 1);
+        states.prev_choice(true);
+        assert_eq!(states.selected, 0);
+        // Cancel tab
+        states.close_tab();
+        states.select(2);
+        states.open_tab();
+        states.prev_choice(true);
+        states.prev_choice(true);
+        assert_eq!(states.selected, 0);
+        states.cancel_tab();
+        assert_eq!(states.selected, 2);
+        assert_eq!(states.is_tab_open(), false);
+    }
+
+    #[test]
+    fn test_components_select() {
+        // Make component
+        let mut component = KeyCombo::default()
+            .foreground(Color::Red)
+            .background(Color::Black)
+            .borders(Borders::default())
+            .highlight_style(CommonHighlight::default().style.bg(Color::Red))
+            .highlight_str(">>")
+            .title(
+                Title::from(" C'est oui ou bien c'est non? ")
+                    .alignment(HorizontalAlignment::Center),
+            )
+            .choices(["Oui!", "Non", "Peut-être"])
+            .value(1, "")
+            .rewind(false);
+        assert_eq!(component.states.is_tab_open(), false);
+        component.states.open_tab();
+        assert_eq!(component.states.is_tab_open(), true);
+        component.states.close_tab();
+        assert_eq!(component.states.is_tab_open(), false);
+        // Update
+        component.attr(
+            Attribute::Value,
+            AttrValue::Payload(PropPayload::Single(PropValue::Usize(2))),
+        );
+        // Get value
+        assert_eq!(component.state(), State::Single(StateValue::Usize(2)));
+        // Open tab
+        component.states.open_tab();
+        // Events
+        // Move cursor
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Up)),
+            CmdResult::Changed(State::Single(StateValue::Usize(1))),
+        );
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Up)),
+            CmdResult::Changed(State::Single(StateValue::Usize(0))),
+        );
+        // Upper boundary
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Up)),
+            CmdResult::Changed(State::Single(StateValue::Usize(0))),
+        );
+        // Move down
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Down)),
+            CmdResult::Changed(State::Single(StateValue::Usize(1))),
+        );
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Down)),
+            CmdResult::Changed(State::Single(StateValue::Usize(2))),
+        );
+        // Lower boundary
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Down)),
+            CmdResult::Changed(State::Single(StateValue::Usize(2))),
+        );
+        // Press enter
+        assert_eq!(
+            component.perform(Cmd::Submit),
+            CmdResult::Submit(State::Single(StateValue::Usize(2))),
+        );
+        // Tab should be closed
+        assert_eq!(component.states.is_tab_open(), false);
+        // Re open
+        assert_eq!(
+            component.perform(Cmd::Submit),
+            CmdResult::Changed(State::None)
+        );
+        assert_eq!(component.states.is_tab_open(), true);
+        // Move arrows
+        assert_eq!(
+            component.perform(Cmd::Submit),
+            CmdResult::Submit(State::Single(StateValue::Usize(2))),
+        );
+        assert_eq!(component.states.is_tab_open(), false);
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Down)),
+            CmdResult::NoChange
+        );
+        assert_eq!(
+            component.perform(Cmd::Move(Direction::Up)),
+            CmdResult::NoChange
+        );
     }
 }
