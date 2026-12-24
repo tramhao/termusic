@@ -50,29 +50,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Cache Rust build
-        uses: actions/cache@v5
+      - name: Set up LXD
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
         with:
-          path: |
-            ${{ runner.temp }}/snap-cargo
-            ${{ runner.temp }}/snap-rustup
-            ${{ runner.temp }}/snap-target
-          key: ${{ runner.os }}-${{ matrix.arch }}-snap-rust-${{ hashFiles('Cargo.lock', 'snap/snapcraft.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.arch }}-snap-rust-
+          channel: latest/stable
 
       - name: Install snapcraft
         run: sudo snap install snapcraft --classic
 
-      # Ubuntu 26.04 matches the core26 base, so destructive mode builds on the
-      # host with the cached Cargo home, rustup toolchain and target directory.
       - name: Pack snap
-        run: |
-          sudo env \
-            CARGO_HOME="$RUNNER_TEMP/snap-cargo" \
-            RUSTUP_HOME="$RUNNER_TEMP/snap-rustup" \
-            TERMUSIC_CARGO_TARGET_DIR="$RUNNER_TEMP/snap-target" \
-            snapcraft pack --destructive-mode
+        run: snapcraft pack
 
       - name: Upload snap artifact
         uses: actions/upload-artifact@v7

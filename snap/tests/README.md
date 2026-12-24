@@ -20,17 +20,9 @@ The `mpris-dbus` session-bus slot needs a one-time Snap Store declaration.
 Request it in the Snapcraft forum's store-requests category before the first
 upload, or the first revision stays in manual review.
 
-Both workflows pack on Ubuntu 26.04 runners, matching the `core26` base, with
-`snapcraft pack --destructive-mode`. `actions/cache` caches the Cargo home,
-rustup toolchain and cargo target directory, kept under `$RUNNER_TEMP` outside
-the source tree. The `override-build` links the part's `target/` to
-`TERMUSIC_CARGO_TARGET_DIR` when set, because snapcraft recreates the build
-directory on every clean build; local packs can set it too.
-Releases of a tag (tag pushes, and dispatches with a `tag` input) skip
-`actions/cache` and build cold, so a stable release contains nothing restored
-from an earlier run's cache; edge builds from `master` keep it. A separate
-`attest` job, the only one with `id-token: write`, signs SLSA build provenance
-for both `.snap` files before anything is uploaded. Tagged releases
+Both workflows run `snapcraft pack`, which builds in a clean LXD instance. A
+separate `attest` job, the only one with `id-token: write`, signs SLSA build
+provenance for both `.snap` files before anything is uploaded. Tagged releases
 attach both `.snap` files (`amd64` and `arm64`) to the GitHub release.
 
 ## Release setup

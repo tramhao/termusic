@@ -73,18 +73,6 @@ parts:
       # snapcraft runs as root on a checkout that may belong to another user.
       craftctl set version="$(git -c safe.directory="$CRAFT_PROJECT_DIR" -C "$CRAFT_PROJECT_DIR" \
         describe --tags --match 'v[0-9]*' --always | sed 's/^v//')"
-    override-build: |
-      # craft-parts recreates this build directory on every clean build. CI
-      # points TERMUSIC_CARGO_TARGET_DIR at a directory restored by
-      # actions/cache so compiled dependencies survive between runs. The Rust
-      # plugin installs from ./target/release, so link target/ instead of
-      # setting CARGO_TARGET_DIR.
-      if [ -n "${TERMUSIC_CARGO_TARGET_DIR:-}" ]; then
-        mkdir -p "$TERMUSIC_CARGO_TARGET_DIR"
-        rm -rf target
-        ln -s "$TERMUSIC_CARGO_TARGET_DIR" target
-      fi
-      craftctl default
     # This is a virtual workspace. The Rust plugin detects that, runs
     # `cargo build --workspace --release`, and installs every executable from
     # target/release into $CRAFT_PART_INSTALL. `organize` moves those binaries

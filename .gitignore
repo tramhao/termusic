@@ -4,10 +4,7 @@
 # ignore custom cargo configuration, like changing linker
 .cargo
 
-# Snapcraft destructive-mode build outputs.
-/parts/
-/stage/
-/prime/
+# Snap packages built by snapcraft.
 /*.snap
 
 # VSCode relation configuration
