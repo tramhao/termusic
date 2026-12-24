@@ -102,7 +102,6 @@ body = """
 {% endfor -%}
 ### Commit Statistics\n
 - {{ statistics.commit_count }} commit(s) contributed to the release.
-- {{ statistics.commits_timespan | default(value=0) }} day(s) passed between the first and last commit.
 {%- if statistics.days_passed_since_last_release %}
 	- {{ statistics.days_passed_since_last_release }} day(s) passed between releases.
 {%- endif %}

@@ -396,7 +396,6 @@ This changes nothing for existing installations.
 ### Commit Statistics
 
 - 300 commit(s) contributed to the release.
-- 0 day(s) passed between the first and last commit.
 - 20811 day(s) passed between releases.
 
 ## [v0.13.2]
