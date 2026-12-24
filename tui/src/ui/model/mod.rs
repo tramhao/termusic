@@ -246,18 +246,14 @@ impl Playback {
         self.current_track_pos = pos;
     }
 
-    /// Load Tracks from a GRPC response.
-    ///
-    /// Returns `(Position, Tracks[])`.
+    /// Convert a grpc [`PlaylistState`] into a vector of [`TrackId`].
     ///
     /// # Errors
     ///
     /// - when converting from u64 grpc values to usize fails
     /// - when there is no track-id
     /// - when reading a Track from path or podcast database fails
-    pub fn load_from_grpc(&mut self, info: PlaylistState) -> anyhow::Result<()> {
-        let current_track_index = usize::try_from(info.current_track_index)
-            .context("convert current_track_index(u64) to usize")?;
+    pub fn playlist_state_to_vec(info: PlaylistState) -> Result<Vec<TrackId>> {
         let mut playlist_items = Vec::with_capacity(info.tracks.len());
 
         for (idx, track) in info.tracks.into_iter().enumerate() {
@@ -277,6 +273,24 @@ impl Playback {
 
             playlist_items.push(id);
         }
+
+        Ok(playlist_items)
+    }
+
+    /// Load Tracks from a GRPC response.
+    ///
+    /// Returns `(Position, Tracks[])`.
+    ///
+    /// # Errors
+    ///
+    /// - when converting from u64 grpc values to usize fails
+    /// - when there is no track-id
+    /// - when reading a Track from path or podcast database fails
+    pub fn load_from_grpc(&mut self, info: PlaylistState) -> anyhow::Result<()> {
+        let current_track_index = usize::try_from(info.current_track_index)
+            .context("convert current_track_index(u64) to usize")?;
+
+        let playlist_items = Self::playlist_state_to_vec(info)?;
 
         let mut playlist = self.playlist.write();
 
