@@ -319,42 +319,39 @@ mod tests {
     }
 
     #[test]
-    fn version_two_track_gets_numbers_on_incremental_scan_without_replacing_metadata() {
-        use crate::new_database::track_ops::get_track_from_path;
-        use id3::TagLike;
-
-        let dir = TempDir::new();
-        let path = dir.path().join("example.mp3");
-        let mut tag = id3::Tag::new();
-        tag.set_disc(2);
-        tag.set_track(7);
-        tag.write_to(std::fs::File::create(&path).unwrap(), id3::Version::Id3v24)
-            .unwrap();
-
-        let conn = gen_database_raw();
+    fn version_two_migrates_to_three_with_null_disc_and_track_numbers() {
+        let mut conn = gen_database_raw();
         version_one(&conn);
         apply_version_2(&conn).unwrap();
-        conn.execute(
-            "UPDATE tracks SET file_dir = ?1 WHERE id = 42",
-            [dir.path().to_str().unwrap()],
-        )
-        .unwrap();
         conn.execute(
             "INSERT INTO tracks_metadata(track, title) VALUES (42, 'original')",
             [],
         )
         .unwrap();
 
-        let db = Database::new_from_connection(conn).unwrap();
-        let before = get_track_from_path(&db.get_connection(), &path).unwrap();
-        assert_eq!((before.disc_number, before.track_number), (None, None));
+        migrate(&mut conn).unwrap();
 
-        let walker = walkdir::WalkDir::new(&path).into_iter().map(Result::unwrap);
-        Database::process_iter(walker, &db, &path, false, &[]);
-        let after = get_track_from_path(&db.get_connection(), &path).unwrap();
-        assert_eq!((after.disc_number, after.track_number), (Some(2), Some(7)));
-        assert_eq!(after.title.as_deref(), Some("original"));
-        assert_eq!(after.id, 42);
+        assert_eq!(3, get_user_version(&conn).unwrap());
+        let columns: Vec<(String, String)> = conn
+            .prepare("SELECT name, type FROM pragma_table_info('tracks_metadata')")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for name in ["disc_number", "track_number"] {
+            assert_eq!(columns.iter().filter(|(col, _)| col == name).count(), 1);
+            assert!(columns.contains(&(name.into(), "INTEGER".into())));
+        }
+
+        let numbers: (Option<i64>, Option<i64>, String) = conn
+            .query_row(
+                "SELECT disc_number, track_number, title FROM tracks_metadata WHERE track = 42",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(numbers, (None, None, "original".into()));
     }
 
     #[test]

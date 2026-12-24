@@ -293,11 +293,11 @@ impl InsertTrackMetadata<'_> {
     /// Insert or update the current data with the file as identifier.
     fn upsert(&self, conn: &Connection) -> Result<Integer> {
         let mut stmt = conn.prepare_cached(indoc! {"
-            INSERT INTO tracks_metadata (track, title, genre, artist_display, disc_number, track_number, numbers_scanned)
-            VALUES (:track, :title, :genre, :artist_display, :disc_number, :track_number, 1)
+            INSERT INTO tracks_metadata (track, title, genre, artist_display, disc_number, track_number)
+            VALUES (:track, :title, :genre, :artist_display, :disc_number, :track_number)
             ON CONFLICT(track) DO UPDATE SET
                 title=excluded.title, disc_number=excluded.disc_number, track_number=excluded.track_number,
-                genre=excluded.genre, artist_display=excluded.artist_display, numbers_scanned=1
+                genre=excluded.genre, artist_display=excluded.artist_display
             RETURNING track;
         "})?;
 

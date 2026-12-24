@@ -595,51 +595,28 @@ fn common_row_to_trackread(conn: &Connection, row: &Row<'_>) -> TrackRead {
     }
 }
 
-/// Check if an entry for the given `track` exists.
+/// Check if a entry for the given `track` exists.
+///
+/// # Panics
+///
+/// If sqlite somehow does not return what is expected.
 pub fn track_exists(conn: &Connection, track: &Path) -> Result<bool> {
-    Ok(track_scan_state(conn, track)?.is_some())
-}
-
-/// Return the track ID and whether its disc and track tags have already been scanned.
-pub(super) fn track_scan_state(conn: &Connection, track: &Path) -> Result<Option<(Integer, bool)>> {
     let (file_dir, file_stem, file_ext) = path_to_db_comp(track)?;
     let file_dir = file_dir.to_string_lossy();
     let file_stem = file_stem.to_string_lossy();
     let file_ext = file_ext.to_string_lossy();
 
-    let mut stmt = conn.prepare_cached(indoc!{"
-        SELECT tracks.id, COALESCE(tracks_metadata.numbers_scanned, 0)
+    let mut stmt = conn.prepare(indoc!{"
+        SELECT tracks.id
         FROM tracks
-        LEFT JOIN tracks_metadata ON tracks.id = tracks_metadata.track
         WHERE tracks.file_dir=:file_dir AND tracks.file_stem=:file_stem AND tracks.file_ext=:file_ext;
     "})?;
 
-    Ok(stmt
-        .query_row(
-            named_params! {":file_dir": file_dir, ":file_stem": file_stem, ":file_ext": file_ext},
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?)
-}
-
-/// Fill just the new tags on an incremental scan, leaving existing metadata intact.
-pub(super) fn backfill_track_numbers(
-    conn: &Connection,
-    id: Integer,
-    disc: Option<u32>,
-    track: Option<u32>,
-) -> Result<()> {
-    conn.execute(
-        indoc! {"
-            INSERT INTO tracks_metadata (track, disc_number, track_number, numbers_scanned)
-            VALUES (?1, ?2, ?3, 1)
-            ON CONFLICT(track) DO UPDATE SET disc_number=excluded.disc_number,
-                track_number=excluded.track_number, numbers_scanned=1
-            WHERE numbers_scanned=0;
-        "},
-        (id, disc, track),
+    let exists = stmt.exists(
+        named_params! {":file_dir": file_dir, ":file_stem": file_stem, ":file_ext": file_ext},
     )?;
-    Ok(())
+
+    Ok(exists)
 }
 
 /// Get all genres that are currently in the database.
