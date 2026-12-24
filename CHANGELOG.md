@@ -396,7 +396,7 @@ This changes nothing for existing installations.
 ### Commit Statistics
 
 - 300 commit(s) contributed to the release.
-- 20811 day(s) passed between releases.
+- 232 day(s) passed between releases.
 
 ## [v0.13.2]
 - Released on: May 6, 2026.
