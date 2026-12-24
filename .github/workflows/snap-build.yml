@@ -16,22 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  wrapper-tests:
-    name: Wrapper tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout sources
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Run snap wrapper tests
-        run: ./snap/tests/wrapper-test.sh
-
   build:
     name: Pack (${{ matrix.arch }})
-    needs: wrapper-tests
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -94,19 +80,21 @@ jobs:
           name: termusic-snap-${{ matrix.arch }}
           path: snaps
 
-      - name: Install validation dependencies
+      - name: Install the snap and test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y squashfs-tools
-          # Needed on the host for the installed-snap check.
-          sudo snap install core26
+          sudo apt-get install -y goss pulseaudio pulseaudio-utils
+          sudo snap install --dangerous snaps/*.snap
 
-      - name: Validate snap metadata
+      - name: Validate the installed snap
         run: |
-          snap=$(find snaps -maxdepth 1 -name '*.snap' -print -quit)
-          SNAP_FILE="$snap" ./snap/tests/smoke-test.sh
-
-      - name: Install and check the snap
-        run: |
-          snap=$(find snaps -maxdepth 1 -name '*.snap' -print -quit)
-          sudo env SNAP_FILE="$snap" ./snap/tests/smoke-test.sh --install
+          # Runners have no login session; the checks need its session bus and
+          # sound server.
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # A user manager that was already running has not seen the new units.
+          systemctl --user daemon-reload
+          systemctl --user start dbus.socket pulseaudio.socket
+          goss -g snap/tests/goss.yaml validate --max-concurrent 1 --format documentation

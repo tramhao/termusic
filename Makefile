@@ -83,10 +83,8 @@ wintest: win winpost
 
 fulltest: all-backends-test post
 
-# Snap packaging tests. Runs all snap test scripts; the smoke test inspects the
-# newest .snap. For the installed runtime checks, run:
-#   sudo ./snap/tests/smoke-test.sh --install --tui
+# Snap packaging tests, run against the installed snap. Needs goss; see
+# snap/tests/README.md.
 snap-test:
-	./snap/tests/wrapper-test.sh
-	./snap/tests/smoke-test.sh
+	goss -g snap/tests/goss.yaml validate --max-concurrent 1
 	./snap/tests/audio-test.sh

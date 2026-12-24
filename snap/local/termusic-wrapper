@@ -11,7 +11,7 @@ set -eu
 # termusic keeps its config, library database and playlists under dirs::config_dir().
 # The home interface does not grant access to hidden paths such as ~/.config, so keep
 # durable per-user state in $SNAP_USER_COMMON, which is per-user and shared across
-# revisions, and revision-local cache/temp in $SNAP_USER_DATA. $SNAP_DATA and
+# revisions, and revision-local cache in $SNAP_USER_DATA. $SNAP_DATA and
 # $SNAP_COMMON are root-owned system locations, not per-user application state.
 export XDG_CONFIG_HOME="$SNAP_USER_COMMON/config"
 export XDG_DATA_HOME="$SNAP_USER_COMMON/data"
@@ -19,9 +19,11 @@ export XDG_CACHE_HOME="$SNAP_USER_DATA/cache"
 
 # termusic's TUI and server communicate over a Unix socket in std::env::temp_dir(),
 # and its default log files also live there. The snap's /tmp is shared by the snap,
-# so keep the socket and logs inside this user's revision data to avoid
-# /tmp/termusic.socket collisions when several users run the snap.
-export TMPDIR="$SNAP_USER_DATA/tmp"
+# so keep both in this user's data to avoid /tmp/termusic.socket collisions when
+# several users run the snap. It must be $SNAP_USER_COMMON: server.toml saves the
+# socket path on first run, and a revision directory stops being writable after a
+# refresh.
+export TMPDIR="$SNAP_USER_COMMON/tmp"
 
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$TMPDIR"
 

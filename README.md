@@ -215,7 +215,7 @@ sudo snap install termusic
 
 The snap is strictly confined. Its configuration, library database and
 playlists live in `~/snap/termusic/common/config/termusic/`, and its logs in
-`~/snap/termusic/current/tmp/`.
+`~/snap/termusic/common/tmp/`.
 
 What the snap can access:
 

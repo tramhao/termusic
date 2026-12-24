@@ -3,8 +3,9 @@
 These tests are not part of `make test`; they exercise `snap/` packaging and the
 installed snap. `make snap-test` runs all of them.
 
-`.github/workflows/snap-build.yml` runs the wrapper tests, packs amd64 and arm64
-snaps, and runs the post-pack validation/install checks on pull requests only.
+`.github/workflows/snap-build.yml` packs amd64 and arm64 snaps, installs them,
+and runs the [installed snap checks](#installed-snap-checks), on pull requests
+only.
 
 `.github/workflows/snap-release.yml` packs and releases both architectures on
 pushes to `master` and on `vX.Y.Z` tag pushes, and can be dispatched manually
@@ -57,53 +58,33 @@ rejects other refs. The `tag` input still selects what is built.
 ## Run all snap tests
 
 ```sh
+sudo snap install --dangerous termusic_*.snap
+sudo apt install goss pulseaudio-utils
+sudo -v
 make snap-test
 ```
 
-This runs the wrapper tests, the static smoke checks, and the audio test. The
-audio test skips when the installed snap, Pulse/PipeWire, or a session bus are
-unavailable. For the installed runtime checks, run this first:
+This runs the installed snap checks and the audio test.
+
+## Installed snap checks
 
 ```sh
-sudo ./snap/tests/smoke-test.sh --install --tui
+goss -g snap/tests/goss.yaml validate --max-concurrent 1
 ```
 
-## Wrapper tests
+[`goss.yaml`](goss.yaml) holds [goss](https://github.com/goss-org/goss) checks
+that use the installed snap from the outside: `snap`, the `termusic` command,
+the session bus, the sound server, and the files left in your home.
 
-```sh
-./snap/tests/wrapper-test.sh
-```
-
-No snapd, root, or built snap required. Uses stub `snapctl` and `termusic`
-binaries to check argument and exit-status forwarding, failure before exec when
-snapd variables are missing, `HOME` and per-user Snap data directory
-redirection, and `log-level` to `RUST_LOG`. Runs in CI.
-
-## Package smoke tests
-
-```sh
-# Inspect the newest termusic_*.snap without installing it
-./snap/tests/smoke-test.sh
-
-# Install/refresh, check version/config/connections, then start/quit the TUI
-sudo ./snap/tests/smoke-test.sh --install --tui
-
-# Or pass a specific artifact
-./snap/tests/smoke-test.sh path/to/termusic.snap
-```
-
-The static checks need `unsquashfs` (`squashfs-tools`); otherwise they are
-reported as skipped. `--install` needs snapd and sudo. `--tui` also needs a
-user session bus (`/run/user/<uid>/bus`) and `script(1)`; it can run without a
-sound server because it only checks that the TUI starts and exits. Static checks
-also cover the tag-derived version and the ALSA plugin/library paths;
-`--install` checks that auto-connected plugs are connected and MPRIS slots
-declared.
+Run them as your normal user in a session with a session bus and a running Pulse
+or PipeWire server, with termusic closed. The `log-level` check calls `sudo -n`,
+so run `sudo -v` first unless sudo needs no password; it unsets `log-level`
+afterwards. The TUI check assumes the default termusic config.
 
 ## Audio integration test
 
 ```sh
-# The snap must already be installed (for example via smoke-test.sh --install).
+# The snap must already be installed.
 ./snap/tests/audio-test.sh
 ```
 
