@@ -62,9 +62,7 @@ fn apply_migrations(conn: &Connection, mut user_version: u32) -> Result<()> {
     }
 
     if user_version == 2 {
-        conn.execute_batch(include_str!("./migrations/003.sql"))
-            .context("Database version 3 migration failed")?;
-        set_user_version(conn, 3)?;
+        user_version = apply_version_3(conn)?;
     }
 
     set_last_updated_at(conn)?;
@@ -92,6 +90,16 @@ fn apply_version_2(conn: &Connection) -> Result<u32> {
     conn.execute_batch(include_str!("./migrations/002.sql"))
         .context("Database version 2 migration failed")?;
     let user_version = set_user_version(conn, 2)?;
+
+    Ok(user_version)
+}
+
+/// Migrate the database from version 2 to version 3.
+fn apply_version_3(conn: &Connection) -> Result<u32> {
+    // Add disc_number and track_number columns to tracks_metadata
+    conn.execute_batch(include_str!("./migrations/003.sql"))
+        .context("Database version 3 migration failed")?;
+    let user_version = set_user_version(conn, 3)?;
 
     Ok(user_version)
 }
