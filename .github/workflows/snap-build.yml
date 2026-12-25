@@ -1,0 +1,99 @@
+name: Snap Build
+
+on:
+  pull_request:
+    paths:
+      - 'snap/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/snap-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Pack (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+        with:
+          # The snap version comes from git describe --tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up LXD
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+        with:
+          channel: latest/stable
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Pack snap
+        run: snapcraft pack
+
+      - name: Upload snap artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: termusic-snap-${{ matrix.arch }}
+          path: termusic_*.snap
+          if-no-files-found: error
+          retention-days: 14
+
+  post-pack:
+    name: Post-pack tests (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download snap artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: termusic-snap-${{ matrix.arch }}
+          path: snaps
+
+      - name: Install the snap and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y goss pulseaudio pulseaudio-utils
+          sudo snap install --dangerous snaps/*.snap
+
+      - name: Validate the installed snap
+        run: |
+          # Runners have no login session; the checks need its session bus and
+          # sound server.
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # A user manager that was already running has not started the sound
+          # server installed above.
+          systemctl --user start pulseaudio.socket
+          goss -g snap/tests/goss.yaml validate --max-concurrent 1 --format documentation

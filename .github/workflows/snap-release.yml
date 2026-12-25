@@ -1,0 +1,210 @@
+name: Snap Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Git tag to release (for example v0.1.2). Leave empty for the default branch.'
+        required: false
+        default: ''
+        type: string
+      channel:
+        description: 'Snap channel (for example edge, stable, or 0/stable). Leave empty for latest/edge, or <major>/stable when a tag is given.'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [master]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Pack (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v6
+        with:
+          # A manual channel-only release must use the default branch, not
+          # whichever branch the dispatcher selected in the UI.
+          ref: ${{ inputs.tag || (github.event_name == 'workflow_dispatch' && github.event.repository.default_branch) || github.ref }}
+          # The snap version comes from git describe --tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up LXD
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+        with:
+          channel: latest/stable
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Pack snap
+        run: snapcraft pack
+
+      - name: Upload snap artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: termusic-snap-${{ matrix.arch }}
+          path: termusic_*.snap
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signed SLSA build provenance for both .snap files. A separate job keeps
+  # id-token away from the snapcraft build and the store credentials.
+  attest:
+    name: Attest build provenance
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download snap artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: termusic-snap-*
+          path: snaps
+          merge-multiple: true
+
+      - name: Attest snaps
+        uses: actions/attest@v4
+        with:
+          subject-path: snaps/*.snap
+
+  # SNAPCRAFT_STORE_CREDENTIALS is a secret of the protected snap-store
+  # environment; see "Release setup" in snap/tests/README.md.
+  release:
+    name: Upload to Snap Store and release
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: snap-store
+    permissions:
+      contents: write
+    steps:
+      - name: Download snap artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: termusic-snap-*
+          path: snaps
+          merge-multiple: true
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Resolve the tag and channel
+        id: target
+        env:
+          REQUESTED_TAG: ${{ inputs.tag || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+          REQUESTED_CHANNEL: ${{ inputs.channel || '' }}
+        run: |
+          set -euo pipefail
+
+          tag="${REQUESTED_TAG#refs/tags/}"
+          requested_channel="${REQUESTED_CHANNEL:-}"
+          # A line break would let the channel set other step outputs.
+          if [[ "$requested_channel" == *$'\n'* ]]; then
+            echo "channel must be a single line" >&2
+            exit 1
+          fi
+
+          if [[ -n "$tag" ]]; then
+            if [[ ! "$tag" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+              echo "tag '$tag' is not of the form vMAJOR.MINOR.PATCH" >&2
+              exit 1
+            fi
+            major="${BASH_REMATCH[1]}"
+            if [[ -n "$requested_channel" ]]; then
+              channel="$requested_channel"
+            else
+              channel="$major/stable"
+            fi
+            # A bare risk on a tagged release lives on the tag's major track.
+            if [[ "$channel" != */* ]]; then
+              channel="$major/$channel"
+            fi
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          else
+            channel="${requested_channel:-latest/edge}"
+          fi
+
+          echo "Source tag: ${tag:-<default branch>}"
+          echo "Target channel: $channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure the Snap Store track exists
+        env:
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+
+          # Checked here, ahead of every store command.
+          if [[ -z "${SNAPCRAFT_STORE_CREDENTIALS:-}" ]]; then
+            echo "::error::SNAPCRAFT_STORE_CREDENTIALS is not configured in the snap-store environment."
+            echo "Add it under Settings -> Environments -> snap-store -> Environment secrets, then re-run this job." >&2
+            exit 1
+          fi
+
+          track=""
+          if [[ "$CHANNEL" == */* ]]; then
+            track="${CHANNEL%%/*}"
+          fi
+
+          if [[ -n "$track" && "$track" != "latest" ]]; then
+            tracks=$(snapcraft tracks termusic)
+            if ! awk 'NR > 1 {print $1}' <<<"$tracks" | grep -Fxq "$track"; then
+              echo "::error::Snap Store track '$track' does not exist for termusic."
+              echo "Create the track in the Snap Store dashboard, or request it on the Snapcraft forum, then re-run this job." >&2
+              echo "Existing tracks:" >&2
+              printf '%s\n' "$tracks" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Upload to Snap Store and release
+        env:
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          snaps=(snaps/*.snap)
+          if [ "${#snaps[@]}" -eq 0 ]; then
+            echo "no snap artifacts found" >&2
+            exit 1
+          fi
+          for snap in "${snaps[@]}"; do
+            echo "Uploading $snap to $CHANNEL"
+            snapcraft upload --release="$CHANNEL" "$snap"
+          done
+
+      - name: Upload snap assets to GitHub release
+        if: steps.target.outputs.tag != ''
+        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # 2.11.5
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: snaps/*.snap
+          file_glob: true
+          tag: ${{ steps.target.outputs.tag }}
+          overwrite: true
