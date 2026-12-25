@@ -27,6 +27,10 @@ export TMPDIR="$SNAP_USER_COMMON/tmp"
 
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$TMPDIR"
 
+# termusic leaves the stream cache of a podcast episode behind when it exits.
+# Unlinking it under a running server is safe, as the server holds it open.
+rm -f "$TMPDIR"/.termusic-stream-cache-*
+
 # snapd points HOME at the snap's per-revision data directory. Use the real
 # home instead so termusic's default music/podcast paths resolve to the user's
 # files, which are readable through the home interface.
