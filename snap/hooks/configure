@@ -1,5 +1,15 @@
 #!/bin/sh
 # Required for `snap set termusic log-level=...`: snapd only accepts
 # configuration for a snap that has a configure hook. The wrapper reads the
-# value at launch, so nothing needs to be generated here.
+# value at launch, so it only needs validating here: the logger takes an unknown
+# word, such as "warning", for a module name and then logs nothing.
 set -eu
+
+log_level="$(snapctl get log-level)"
+case "$log_level" in
+    "" | off | error | warn | info | debug | trace) ;;
+    *)
+        echo "log-level must be off, error, warn, info, debug or trace, not '$log_level'" >&2
+        exit 1
+        ;;
+esac
