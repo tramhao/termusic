@@ -67,7 +67,7 @@ make snap-test
 [`goss.yaml`](goss.yaml) holds [goss](https://github.com/goss-org/goss) checks
 that use the installed snap from the outside: `snap`, the `termusic` command,
 the session bus, the sound server, and the files left in your home. They cover
-audio playback and the private-library recipe from the top-level README.
+audio playback and the private-library recipe from the snap's description.
 
 Run them as your normal user in a session with a session bus and a running Pulse
 or PipeWire server, with termusic closed. The checks that start termusic:

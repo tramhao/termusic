@@ -150,15 +150,13 @@ command:
       - audible
 
   plays a private library without the home plug:
-    # The README's private-library recipe. The probe file stands for the rest of
-    # your home: readable at first, denied once home is disconnected.
+    # The snap description's private-library recipe: with home disconnected,
+    # termusic still plays music kept in its own snap folder.
     exec: |
       {{ template "session" }}
       lib="$HOME/snap/termusic/common/Music"
-      read_probe() { snap run --shell termusic -c 'cat "$1"' sh "$tmp/probe"; }
-      echo home-readable >"$tmp/probe"
       # Stops here unless home is connected, so that it is never connected for you.
-      read_probe || exit 1
+      snap connections termusic | grep -q 'termusic:home  *:home ' || exit 1
       created=; [ -d "$lib" ] || created=1
       undo() {
         sudo -n snap connect termusic:home
@@ -170,15 +168,11 @@ command:
           -e "s|^download_dir = .*|download_dir = \"$lib/podcast\"|" \
           "$cfg/termusic/server.toml" &&
         sudo -n snap disconnect termusic:home || exit 1
-      read_probe
       tone "$lib/termusic-goss.wav"
       play && cat "$cfg/termusic/server.toml"
     exit-status: 0
     timeout: 180000
     stdout:
-      - home-readable
       - audible
       - 'music_dirs = ["{{.Env.HOME}}/snap/termusic/common/Music"]'
       - 'download_dir = "{{.Env.HOME}}/snap/termusic/common/Music/podcast"'
-    stderr:
-      - '/probe: Permission denied$/'

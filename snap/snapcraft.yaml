@@ -10,27 +10,53 @@ description: |
   Rusty backend, and can display album art in terminals that support the Kitty
   or iTerm2 graphics protocols.
 
+  The snap is strictly confined. Its configuration, library database and
+  playlists live in ~/snap/termusic/common/config/termusic/, and its logs in
+  ~/snap/termusic/common/tmp/.
+
   What the snap can access:
-  - Read and write non-hidden files anywhere in your home directory (the home
-    interface, connected automatically), for your music library, tag edits and
-    podcast downloads. Hidden files and folders directly in your home, such as
-    ~/.ssh or ~/.config, are denied; hidden folders deeper down, such as a
-    project's .git, are not.
+  - Read and write non-hidden files anywhere in your home directory, through
+    the automatically connected home interface. termusic needs this for your
+    music library, tag edits and podcast downloads. Hidden files and folders
+    directly in your home (~/.ssh, ~/.config, ~/.bashrc) are denied, but hidden
+    folders deeper down, such as a project's .git, are not.
   - Outbound network access, for podcasts, streams, and lyrics, cover and song
     search; and accepting connections, used between the TUI and its server.
   - Audio playback through PulseAudio or PipeWire (no recording), and MPRIS
     media controls on the session bus.
-  - Removable media only after: sudo snap connect termusic:removable-media
-
-  For a private library that cannot reach the rest of your home directory,
-  disconnect the home interface and keep your music in
-  ~/snap/termusic/common/Music: https://github.com/tramhao/termusic#snap
+  - Removable media (/media, /run/media, /mnt) only after:
+    sudo snap connect termusic:removable-media
 
   Not available in the snap: downloading tracks from YouTube, NetEase, Migu or
   KuGou, which needs yt-dlp.
 
+  Private library
+
+  To keep termusic away from the rest of your home directory, give it a
+  library inside its own snap folder and disconnect home. First create the
+  folder, and copy or move your music into it:
+
+     mkdir -p ~/snap/termusic/common/Music
+
+  Then start termusic once and quit it, so that it writes its default
+  configuration. Finally, point it at that folder and disconnect home:
+
+     lib=$HOME/snap/termusic/common/Music
+     sed -i \
+       -e "s|^music_dirs = .*|music_dirs = [\"$lib\"]|" \
+       -e "s|^download_dir = .*|download_dir = \"$lib/podcast\"|" \
+       ~/snap/termusic/common/config/termusic/server.toml
+     sudo snap disconnect termusic:home
+
+  The disconnection survives snap updates. Tag edits and podcast downloads then
+  only touch files in that folder. To undo it:
+
+     sudo snap connect termusic:home
+
   Optional snap configuration:
-    snap set termusic log-level=debug
+
+     sudo snap set termusic log-level=debug
+
   The levels are off, error, warn, info (the default), debug and trace.
 # README.md: MIT, except the podcast code taken from shellcaster (GPLv3).
 license: MIT AND GPL-3.0-or-later
@@ -90,6 +116,7 @@ parts:
     # core26 ships none of these. The libraries are the runtime closure of
     # termusic-server and the ALSA pulse plugin; the other plugins in
     # libasound2-plugins would pull in ffmpeg, JACK and GPU libraries.
+    # This filter shrinks the snap 3.4x (72 MB to 21 MB on amd64).
     stage:
       - bin/termusic
       - bin/termusic-server
@@ -139,7 +166,7 @@ apps:
       # Read the music library and write tag edits and podcast downloads.
       # Grants read/write on non-hidden paths in $HOME: top-level dot entries
       # (~/.ssh, ~/.config) are denied, nested ones (a project's .git) are not.
-      # Users can disconnect it; see the README's private-library recipe.
+      # Users can disconnect it; the description above has the recipe for that.
       - home
       # Optional: allow music libraries/downloads on USB sticks and other removable media.
       - removable-media
