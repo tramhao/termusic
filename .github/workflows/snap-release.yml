@@ -111,24 +111,21 @@ jobs:
       - name: Install snapcraft
         run: sudo snap install snapcraft --classic
 
-      - name: Upload to Snap Store and release
-        id: publish
+      - name: Resolve the tag and channel
+        id: target
         env:
           REQUESTED_TAG: ${{ inputs.tag || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
           REQUESTED_CHANNEL: ${{ inputs.channel || '' }}
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-
-          if [[ -z "${SNAPCRAFT_STORE_CREDENTIALS:-}" ]]; then
-            echo "::error::SNAPCRAFT_STORE_CREDENTIALS is not configured in the snap-store environment."
-            echo "Add it under Settings -> Environments -> snap-store -> Environment secrets, then re-run this job." >&2
-            exit 1
-          fi
 
           tag="${REQUESTED_TAG#refs/tags/}"
           requested_channel="${REQUESTED_CHANNEL:-}"
+          # A line break would let the channel set other step outputs.
+          if [[ "$requested_channel" == *$'\n'* ]]; then
+            echo "channel must be a single line" >&2
+            exit 1
+          fi
 
           if [[ -n "$tag" ]]; then
             if [[ ! "$tag" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
@@ -152,10 +149,25 @@ jobs:
 
           echo "Source tag: ${tag:-<default branch>}"
           echo "Target channel: $channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure the Snap Store track exists
+        env:
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+
+          # Checked here, ahead of every store command.
+          if [[ -z "${SNAPCRAFT_STORE_CREDENTIALS:-}" ]]; then
+            echo "::error::SNAPCRAFT_STORE_CREDENTIALS is not configured in the snap-store environment."
+            echo "Add it under Settings -> Environments -> snap-store -> Environment secrets, then re-run this job." >&2
+            exit 1
+          fi
 
           track=""
-          if [[ "$channel" == */* ]]; then
-            track="${channel%%/*}"
+          if [[ "$CHANNEL" == */* ]]; then
+            track="${CHANNEL%%/*}"
           fi
 
           if [[ -n "$track" && "$track" != "latest" ]]; then
@@ -169,22 +181,30 @@ jobs:
             fi
           fi
 
+      - name: Upload to Snap Store and release
+        env:
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
           snaps=(snaps/*.snap)
           if [ "${#snaps[@]}" -eq 0 ]; then
             echo "no snap artifacts found" >&2
             exit 1
           fi
           for snap in "${snaps[@]}"; do
-            echo "Uploading $snap to $channel"
-            snapcraft upload --release="$channel" "$snap"
+            echo "Uploading $snap to $CHANNEL"
+            snapcraft upload --release="$CHANNEL" "$snap"
           done
 
       - name: Upload snap assets to GitHub release
-        if: steps.publish.outputs.tag != ''
+        if: steps.target.outputs.tag != ''
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # 2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: snaps/*.snap
           file_glob: true
-          tag: ${{ steps.publish.outputs.tag }}
+          tag: ${{ steps.target.outputs.tag }}
           overwrite: true
