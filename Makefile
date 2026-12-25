@@ -86,4 +86,5 @@ fulltest: all-backends-test post
 # Snap packaging tests, run against the installed snap. Needs goss; see
 # snap/tests/README.md.
 snap-test:
+	# Tests share the snap's config and server, hence --max-concurrent 1.
 	goss -g snap/tests/goss.yaml validate --max-concurrent 1

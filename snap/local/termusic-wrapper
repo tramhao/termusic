@@ -1,11 +1,5 @@
 #!/bin/sh
 # Wrapper for the termusic snap.
-#
-# Optional snap configuration:
-#   snap set termusic log-level=debug   # feeds RUST_LOG
-#
-# Remove it with:
-#   snap unset termusic log-level
 set -eu
 
 # termusic keeps its config, library database and playlists under dirs::config_dir().
