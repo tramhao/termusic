@@ -90,11 +90,10 @@ jobs:
         run: |
           # Runners have no login session; the checks need its session bus and
           # sound server.
-          sudo loginctl enable-linger "$USER"
           sudo systemctl start "user@$(id -u).service"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          # A user manager that was already running has not seen the new units.
-          systemctl --user daemon-reload
-          systemctl --user start dbus.socket pulseaudio.socket
+          # A user manager that was already running has not started the sound
+          # server installed above.
+          systemctl --user start pulseaudio.socket
           goss -g snap/tests/goss.yaml validate --max-concurrent 1 --format documentation
