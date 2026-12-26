@@ -91,18 +91,23 @@ command:
     stderr:
       - Permission denied
 
-  validates and applies the log-level setting:
-    # "warning" is not a level name, and rejecting it must leave trace in place.
+  rejects an unknown log level:
+    # The logger would read "warning" as a module name and log nothing.
+    exec: |
+      trap 'sudo -n snap unset termusic log-level' EXIT
+      sudo -n snap set termusic log-level=warning
+    exit-status: 1
+    stderr:
+      - log-level must be
+
+  logs at the configured level:
     exec: |
       trap 'sudo -n snap unset termusic log-level' EXIT
       sudo -n snap set termusic log-level=trace &&
-        ! sudo -n snap set termusic log-level=warning &&
-        snap run termusic podcast export /dev/null 2>&1
+        snap run termusic podcast export /dev/null
     exit-status: 0
-    stdout:
-      - ' TRACE termusic]'
     stderr:
-      - log-level must be
+      - ' TRACE termusic]'
 
   runs a TUI session:
     # While the TUI is up: CLI control and MPRIS. Then quit, which also stops

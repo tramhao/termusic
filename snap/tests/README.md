@@ -79,8 +79,8 @@ or PipeWire server, with termusic closed. The checks that start termusic:
   `config.goss` exists.
 
 The `log-level` and private-library checks call `sudo -n`, so run `sudo -v` first
-unless sudo needs no password. The first unsets `log-level` afterwards; the
-second disconnects `termusic:home` and reconnects it.
+unless sudo needs no password. A run leaves `log-level` unset, and disconnects
+and reconnects `termusic:home`.
 
 Ctrl-C and goss timeouts don't stop a running check. It restores your setup by
 itself within a minute, so wait for that before starting termusic. If
