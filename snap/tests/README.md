@@ -83,6 +83,6 @@ unless sudo needs no password. The first unsets `log-level` afterwards; the
 second disconnects `termusic:home` and reconnects it.
 
 Ctrl-C and goss timeouts don't stop a running check. It restores your setup by
-itself within a couple of minutes, so wait for that before starting termusic. If
+itself within a minute, so wait for that before starting termusic. If
 a run is killed outright, replace `config` with `config.goss` yourself and check
 `snap connections termusic` for `home`.

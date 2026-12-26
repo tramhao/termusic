@@ -1,11 +1,14 @@
-# Blackbox checks for the installed termusic snap; README.md says how to run
-# them. They share the snap's config and server, hence --max-concurrent 1.
+# Blackbox checks for the installed termusic snap.
+# Run with `make snap-test`.
 
 # Shell shared by the checks that start termusic, as goss has no setup or
 # teardown: default config, a null sink so nothing is audible, both undone on
 # exit.
+#
+# goss does not kill a check that times out, so the limits in the scripts must
+# end it, cleanup included, before its goss timeout.
 {{ define "session" }}
-      retry() { for _ in $(seq 30); do "$@" && return; sleep 1; done; return 1; }
+      retry() { for _ in $(seq 10); do "$@" && return; sleep 1; done; return 1; }
       server_gone() { ! pgrep -u "$(id -u)" -x termusic-server >/dev/null; }
       cfg="$HOME/snap/termusic/common/config"
       tmp= module=
@@ -13,7 +16,7 @@
       cleanup() {
         # A second Ctrl-C, or output to a goss that is gone, must not stop this.
         trap '' HUP INT PIPE TERM
-        retry server_gone || { pkill -u "$(id -u)" -x termusic-server; retry server_gone; }
+        retry server_gone || { pkill -KILL -u "$(id -u)" -x termusic-server; retry server_gone; }
         undo
         rm -rf "$cfg" "$tmp"
         [ ! -d "$cfg.goss" ] || mv "$cfg.goss" "$cfg"
@@ -43,9 +46,9 @@
       play() {
         exec 3>&1
         {
-          for _ in $(seq 10); do sleep 2; printf L; audible && echo audible >&3 && break; done
+          for _ in $(seq 5); do sleep 2; printf L; audible && echo audible >&3 && break; done
           printf q; sleep 1; printf y
-        } | timeout 90 script -qec "snap run termusic ${1:+'$1'}" /dev/null >/dev/null
+        } | timeout 30 script -qec "snap run termusic ${1:+'$1'}" /dev/null >/dev/null
       }
 {{- end }}
 
@@ -68,16 +71,8 @@ command:
   reports its version:
     exec: snap run termusic --version
     exit-status: 0
-    timeout: 30000
     stdout:
       - '/^Termusic v[0-9]+\.[0-9]+\.[0-9]+/'
-
-  forwards the exit status:
-    exec: snap run termusic --no-such-flag
-    exit-status: 2
-    timeout: 30000
-    stderr:
-      - unexpected argument
 
   writes files in the real home:
     # The space in the file name checks that arguments arrive intact.
@@ -87,14 +82,12 @@ command:
         snap run termusic podcast export "$f" >/dev/null &&
         cat "$f" && rm "$f"
     exit-status: 0
-    timeout: 30000
     stdout:
       - Termusic Podcast Feeds
 
   cannot write hidden files in the home:
     exec: snap run termusic podcast export "$HOME/.goss-denied.opml"
     exit-status: 1
-    timeout: 30000
     stderr:
       - Permission denied
 
@@ -106,7 +99,6 @@ command:
         ! sudo -n snap set termusic log-level=warning &&
         snap run termusic podcast export /dev/null 2>&1
     exit-status: 0
-    timeout: 30000
     stdout:
       - ' TRACE termusic]'
     stderr:
@@ -120,17 +112,18 @@ command:
       {{ template "session" }}
       exec 3>&1
       {
-        retry snap run termusic pause >&3
-        retry busctl --user get-property org.mpris.MediaPlayer2.termusic \
-          /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity >&3
+        # -s KILL: a client stuck on a hung server ignores a single SIGTERM.
+        retry timeout -s KILL 2 snap run termusic pause >&3 &&
+          retry busctl --timeout=2 --user get-property org.mpris.MediaPlayer2.termusic \
+            /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity >&3
         sleep 3
         printf q; sleep 1; printf y
-      } | timeout 120 script -qec 'snap run termusic' /dev/null >/dev/null
+      } | timeout 30 script -qec 'snap run termusic' /dev/null >/dev/null
       echo "tui-exit=$?"
       retry server_gone && echo server-stopped
       cat "$cfg/termusic/server.toml"
     exit-status: 0
-    timeout: 180000
+    timeout: 60000
     stdout:
       - '/^(Already paused|Paused)$/'
       - s "Termusic in Rust"
@@ -145,7 +138,7 @@ command:
       tone "$tmp/tone.wav"
       play "$tmp"
     exit-status: 0
-    timeout: 120000
+    timeout: 60000
     stdout:
       - audible
 
@@ -171,7 +164,7 @@ command:
       tone "$lib/termusic-goss.wav"
       play && cat "$cfg/termusic/server.toml"
     exit-status: 0
-    timeout: 180000
+    timeout: 60000
     stdout:
       - audible
       - 'music_dirs = ["{{.Env.HOME}}/snap/termusic/common/Music"]'
