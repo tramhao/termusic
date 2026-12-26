@@ -83,7 +83,7 @@ jobs:
       - name: Install the snap and test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y goss pulseaudio pulseaudio-utils
+          sudo apt-get install -y goss pulseaudio pulseaudio-utils shellcheck
           sudo snap install --dangerous snaps/*.snap
 
       - name: Validate the installed snap

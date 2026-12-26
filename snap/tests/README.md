@@ -59,7 +59,7 @@ rejects other refs. The `tag` input still selects what is built.
 
 ```sh
 sudo snap install --dangerous termusic_*.snap
-sudo apt install goss pulseaudio-utils
+sudo apt install goss pulseaudio-utils shellcheck
 sudo -v
 make snap-test
 ```
@@ -67,7 +67,9 @@ make snap-test
 [`goss.yaml`](goss.yaml) holds [goss](https://github.com/goss-org/goss) checks
 that use the installed snap from the outside: `snap`, the `termusic` command,
 the session bus, the sound server, and the files left in your home. They cover
-audio playback and the private-library recipe from the snap's description.
+audio playback and the private-library recipe from the snap's description, and
+run `shellcheck` on the installed scripts and on [`session.sh`](session.sh), the
+setup and cleanup shared by the checks that start termusic.
 
 Run them as your normal user in a session with a session bus and a running Pulse
 or PipeWire server, with termusic closed. The checks that start termusic:
