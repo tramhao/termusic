@@ -1,4 +1,7 @@
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::fmt::Display;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -9,9 +12,10 @@ use std::{error::Error, path::Path};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use flexi_logger::LogSpecification;
-use indoc::{formatdoc, indoc};
+use indoc::{formatdoc, indoc, printdoc};
 use parking_lot::Mutex;
 use sysinfo::{Pid, ProcessStatus, System};
+use termusiclib::common::const_unknown::{UNKNOWN_ARTIST, UNKNOWN_TITLE};
 use termusiclib::config::v2::server::config_extra::ServerConfigVersionedDefaulted;
 use termusiclib::config::v2::server::{ComProtocol, ScanDepth};
 use termusiclib::config::v2::tui::config_extra::TuiConfigVersionedDefaulted;
@@ -19,7 +23,8 @@ use termusiclib::config::{
     ServerOverlay, SharedServerSettings, SharedTuiSettings, TuiOverlay, new_shared_server_settings,
     new_shared_tui_settings,
 };
-use termusiclib::player::RunningStatus;
+use termusiclib::player::{PlayerProgress, RunningStatus};
+use termusiclib::track::{DurationFmtShort, Track};
 use termusiclib::{podcast, utils};
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
@@ -33,9 +38,13 @@ mod logger;
 mod ui;
 
 use cli::Action;
+use tonic::transport::Channel;
 use ui::UI;
 
-use crate::clients::{PlayerControlConsumer, QueueControlConsumer, ServerControlConsumer};
+use crate::clients::{
+    LibraryConsumer, PlayerControlConsumer, QueueControlConsumer, ServerControlConsumer,
+};
+use crate::ui::model::Playback;
 
 #[macro_use]
 extern crate log;
@@ -655,7 +664,7 @@ async fn execute_media_control(action: Action, config: &CombinedSettings) -> Res
 
     let (raw_client, _addr) = wait_till_connected(config, pid.as_u32()).await?;
     let mut player_client = PlayerControlConsumer::new(raw_client.clone());
-    let mut server_client = ServerControlConsumer::new(raw_client);
+    let mut server_client = ServerControlConsumer::new(raw_client.clone());
 
     match action {
         Action::Next => {
@@ -720,8 +729,92 @@ async fn execute_media_control(action: Action, config: &CombinedSettings) -> Res
             server_client.quit_server().await?;
             println!("Quit server");
         }
-        _ => unreachable!(),
+        Action::Info => execute_info_action(player_client, raw_client).await?,
+
+        Action::Playlist(_) | Action::Podcast(_) => unreachable!(),
     }
+
+    Ok(())
+}
+
+/// Execute [`Action::Info`].
+async fn execute_info_action(
+    mut player_client: PlayerControlConsumer,
+    raw_client: Channel,
+) -> Result<()> {
+    let mut queue_client = QueueControlConsumer::new(raw_client.clone());
+    let mut library_client = LibraryConsumer::new(raw_client.clone());
+
+    // Fetch the initial data
+    let (progress_response, playlist) = {
+        let progress = player_client.get_progress();
+        let playlist = queue_client.get_playlist();
+
+        let (progress, playlist) = tokio::join!(progress, playlist);
+
+        (progress?, playlist?)
+    };
+
+    let pprogress: PlayerProgress = progress_response.progress.unwrap_or_default().into();
+    let status = RunningStatus::from_u32(progress_response.status);
+
+    // Fetch Track information, if available
+    // TODO: Playback may play something outside of the playlist, this cannot resolve that currently
+    let track_idx =
+        usize::try_from(progress_response.current_track_index).expect("Convert u64 to usize");
+    let playlist = Playback::playlist_state_to_vec(playlist)?;
+
+    let track = if let Some(track) = playlist.get(track_idx) {
+        let request = HashSet::from_iter([track.to_owned()]);
+        let tracks = library_client.get_tracks(request).await?;
+        tracks
+            .tracks
+            .into_iter()
+            .next()
+            .map(Track::try_from)
+            .transpose()?
+    } else {
+        None
+    };
+
+    // Format the data
+    let current_progress: &dyn Display = if let Some(position) = pprogress.position {
+        // Currently the server replies with "0" instead of a None on stopped. So for formatting, as nothing is actually playing or loaded, we format it as empty.
+        if status == RunningStatus::Stopped {
+            &DurationFmtShort::fmt_empty()
+        } else {
+            &DurationFmtShort(position)
+        }
+    } else {
+        &DurationFmtShort::fmt_empty()
+    };
+    let total_duration: &dyn Display = if let Some(total) = pprogress.total_duration {
+        &DurationFmtShort(total)
+    } else {
+        &DurationFmtShort::fmt_empty()
+    };
+
+    let track_name: Cow<'_, str> = if let Some(track) = &track {
+        track.title().map(Into::into).unwrap_or(track.id_str())
+    } else {
+        Cow::Borrowed(UNKNOWN_TITLE)
+    };
+    let artist: Cow<'_, str> = if let Some(track) = &track {
+        track
+            .artist()
+            .map_or(Cow::Borrowed(UNKNOWN_ARTIST), Into::into)
+    } else {
+        Cow::Borrowed(UNKNOWN_ARTIST)
+    };
+
+    let playlist_len = playlist.len();
+
+    printdoc! {"
+        Status: {status}
+        Track: {track_name} by {artist}
+        Playlist: {track_idx} / {playlist_len}
+        Progress: {current_progress} / {total_duration}
+    "};
 
     Ok(())
 }

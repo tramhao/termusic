@@ -85,6 +85,7 @@ message PlayerTime {
 
 message GetProgressResponse {
   PlayerTime progress = 1;
+  // TODO: remove this and replace it with TrackId, so that clients can resolve tracks from non-playlist sources
   uint64 current_track_index = 3;
   uint32 status = 4;
   // actually a u16, but protobuf does not support types lower than 32 bits
