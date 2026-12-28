@@ -83,7 +83,7 @@ wintest: win winpost
 
 fulltest: all-backends-test post
 
-# Snap packaging checks; see snap/tests/README.md.
+# Snap packaging checks.
 snap-lint:
 	shellcheck snap/hooks/configure snap/local/termusic-wrapper snap/tests/session.sh
 
