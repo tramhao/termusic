@@ -894,6 +894,8 @@ pub mod playlist_helpers {
                     path: value.as_pathbuf().to_string_lossy().into_owned(),
                     album: value.album.map_or_else(String::new, |album| album.title),
                     genre: value.genre.unwrap_or_default(),
+                    disc_number: value.disc_number,
+                    track_number: value.track_number,
                     added_at: timestamp(value.added_at),
                     last_played_at: timestamp(value.last_played_at),
                 })),
@@ -924,6 +926,8 @@ pub mod playlist_helpers {
                     path: value.as_pathbuf(),
                     album: value.album.map(|album| album.title),
                     genre: value.genre,
+                    disc_number: value.disc_number,
+                    track_number: value.track_number,
                     added_at: timestamp(value.added_at),
                     last_played_at: timestamp(value.last_played_at),
                     file_type: None,
@@ -952,6 +956,8 @@ pub mod playlist_helpers {
                     path: track.path().to_string_lossy().into_owned(),
                     album: track.album().unwrap_or_default().to_owned(),
                     genre: track.genre().unwrap_or_default().to_owned(),
+                    disc_number: track.disc_number(),
+                    track_number: track.track_number(),
                     added_at: track.added_at().map(Into::into),
                     last_played_at: track.last_played_at().map(Into::into),
                 }),
@@ -1005,6 +1011,8 @@ pub mod playlist_helpers {
                         path,
                         album: (!track.album.is_empty()).then_some(track.album),
                         genre: (!track.genre.is_empty()).then_some(track.genre),
+                        disc_number: track.disc_number,
+                        track_number: track.track_number,
                         added_at: track
                             .added_at
                             .map(SystemTime::try_from)
@@ -1074,6 +1082,50 @@ pub mod playlist_helpers {
                 recursive: value.recursive,
                 replace: value.replace,
             })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use prost::Message;
+
+    use super::protobuf::library;
+    use crate::{new_database::track_ops::TrackRead, track::Track};
+
+    #[test]
+    fn library_track_round_trip_preserves_number_presence() {
+        for (disc_number, track_number) in [(Some(2), Some(11)), (None, Some(0)), (None, None)] {
+            let row = TrackRead {
+                id: 1,
+                // the conversion requires an absolute path on every platform
+                file_dir: std::env::temp_dir(),
+                file_stem: "song".into(),
+                file_ext: "mp3".into(),
+                duration: None,
+                last_position: None,
+                total_play_count: 0,
+                last_played_at: None,
+                added_at: None,
+                album: None,
+                title: None,
+                disc_number,
+                track_number,
+                genre: None,
+                artist_display: None,
+                artists: Vec::new(),
+            };
+            let loaded = Track::from(row.clone());
+
+            for message in [library::Track::from(row), library::Track::from(loaded)] {
+                let wire = message.encode_to_vec();
+                let decoded = library::Track::decode(wire.as_slice()).unwrap();
+                let track = Track::try_from(decoded).unwrap();
+                let data = track.as_track().unwrap();
+                assert_eq!(data.disc_number(), disc_number);
+                assert_eq!(data.track_number(), track_number);
+            }
         }
     }
 }
