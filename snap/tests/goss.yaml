@@ -2,16 +2,6 @@
 # Run with `make snap-test`; script paths are relative to the repository root.
 
 command:
-  shell scripts pass shellcheck:
-    # Matching stdout as well makes goss print the findings.
-    exec: >-
-      shellcheck -f gcc snap/tests/session.sh
-      /snap/termusic/current/bin/termusic-wrapper
-      /snap/termusic/current/meta/hooks/configure
-    exit-status: 0
-    stdout:
-      have-len: 0
-
   snap version comes from a release tag:
     exec: snap list termusic
     exit-status: 0

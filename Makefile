@@ -83,8 +83,11 @@ wintest: win winpost
 
 fulltest: all-backends-test post
 
-# Snap packaging tests, run against the installed snap. Needs goss; see
-# snap/tests/README.md.
-snap-test:
+# Snap packaging checks; see snap/tests/README.md.
+snap-lint:
+	shellcheck snap/hooks/configure snap/local/termusic-wrapper snap/tests/session.sh
+
+# Blackbox tests of the installed snap. Needs goss.
+snap-test: snap-lint
 	# Tests share the snap's config and server, hence --max-concurrent 1.
-	goss -g snap/tests/goss.yaml validate --max-concurrent 1
+	goss -g snap/tests/goss.yaml validate --max-concurrent 1 --format documentation

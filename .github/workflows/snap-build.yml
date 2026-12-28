@@ -96,4 +96,4 @@ jobs:
           # A user manager that was already running has not started the sound
           # server installed above.
           systemctl --user start pulseaudio.socket
-          goss -g snap/tests/goss.yaml validate --max-concurrent 1 --format documentation
+          make snap-test
