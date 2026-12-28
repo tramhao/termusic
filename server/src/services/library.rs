@@ -208,11 +208,10 @@ impl Library for LibraryService {
                             let album = take_random(&mut candidates, 1)
                                 .pop()
                                 .expect("candidates is not empty");
-                            let tracks = track_ops::get_tracks_from_album(
+                            let tracks = track_ops::get_album_tracks_in_play_order(
                                 &conn,
                                 &album.title,
                                 &album.artist_display,
-                                track_ops::RowOrdering::IdAsc,
                             )?;
 
                             selected.extend(
@@ -382,11 +381,10 @@ impl Library for LibraryService {
                         )?;
                         let mut tracks = Vec::new();
                         for album in albums {
-                            tracks.extend(track_ops::get_tracks_from_album(
+                            tracks.extend(track_ops::get_album_tracks_in_play_order(
                                 &conn,
                                 &album.title,
                                 &album.artist_display,
-                                track_ops::RowOrdering::IdAsc,
                             )?);
                         }
                         tracks

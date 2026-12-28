@@ -280,6 +280,29 @@ pub fn get_tracks_from_album(
     Ok(result)
 }
 
+/// Return one album in disc and track order. Missing disc tags mean disc one;
+/// unnumbered tracks follow numbered tracks on the same disc.
+pub fn get_album_tracks_in_play_order(
+    conn: &Connection,
+    album_title: &str,
+    album_artist: &str,
+) -> Result<Vec<TrackRead>> {
+    let mut tracks = get_tracks_from_album(conn, album_title, album_artist, RowOrdering::IdAsc)?;
+    let position = |t: &TrackRead| {
+        (
+            t.disc_number.unwrap_or(1),
+            t.track_number.is_none(),
+            t.track_number,
+        )
+    };
+    tracks.sort_by(|a, b| {
+        position(a)
+            .cmp(&position(b))
+            .then_with(|| alphanumeric_sort::compare_path(a.as_pathbuf(), b.as_pathbuf()))
+    });
+    Ok(tracks)
+}
+
 /// Get all tracks associated with the given artist.
 ///
 /// # Panics
@@ -755,10 +778,10 @@ mod tests {
             track_ops::{
                 AlbumRead, ArtistRead, RowOrdering, TrackRead, all_distinct_directories,
                 all_distinct_genres, count_all_track_artist_mapping,
-                delete_tracks_artists_mapping_for, get_all_artists_for_track, get_all_tracks,
-                get_last_position, get_track_from_path, get_tracks_from_album,
-                get_tracks_from_artist, get_tracks_from_directory, get_tracks_from_genre,
-                get_tracks_from_genre_like, set_last_position, track_exists,
+                delete_tracks_artists_mapping_for, get_album_tracks_in_play_order,
+                get_all_artists_for_track, get_all_tracks, get_last_position, get_track_from_path,
+                get_tracks_from_album, get_tracks_from_artist, get_tracks_from_directory,
+                get_tracks_from_genre, get_tracks_from_genre_like, set_last_position, track_exists,
             },
         },
         track::TrackMetadata,
@@ -1026,6 +1049,40 @@ mod tests {
         let res: Vec<String> = res.into_iter().map(|v| v.title.unwrap()).collect();
 
         assert_eq!(&res, &["FileA1", "FileA2"]);
+    }
+
+    #[test]
+    fn album_sort_by_disc_then_track_with_natural_path_ties() {
+        let db = gen_database();
+        let conn = db.get_connection();
+        for (name, disc_number, track_number) in [
+            ("a", Some(2), Some(1)),
+            ("missing10", None, None),
+            ("missing2", Some(1), None),
+            ("b", None, Some(10)),
+            ("z10", Some(1), Some(2)),
+            ("z2", None, Some(2)),
+        ] {
+            let metadata = TrackMetadata {
+                album: Some("Album".into()),
+                album_artist: Some("Artist".into()),
+                disc_number,
+                track_number,
+                ..Default::default()
+            };
+            let path = test_path(Path::new("/music")).join(format!("{name}.mp3"));
+            TrackInsertable::try_from_track(&path, &metadata)
+                .unwrap()
+                .try_insert_or_update(&conn)
+                .unwrap();
+        }
+
+        let tracks = get_album_tracks_in_play_order(&conn, "Album", "Artist").unwrap();
+        let names: Vec<_> = tracks
+            .iter()
+            .map(|t| t.file_stem.to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["z2", "z10", "b", "missing2", "missing10", "a"]);
     }
 
     #[test]
