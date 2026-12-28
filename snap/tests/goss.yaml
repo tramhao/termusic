@@ -1,0 +1,122 @@
+# Blackbox checks for the installed termusic snap.
+# Run with `make snap-test`; script paths are relative to the repository root.
+
+command:
+  snap version comes from a release tag:
+    exec: snap list termusic
+    exit-status: 0
+    stdout:
+      - '/^termusic +[0-9]+\.[0-9]+\.[0-9]+/'
+
+  auto-connected plugs are connected:
+    exec: snap connections termusic
+    exit-status: 0
+    stdout:
+      - '/termusic:audio-playback +:audio-playback /'
+      - '/termusic:home +:home /'
+      - '/termusic:network +:network /'
+      - '/termusic:network-bind +:network-bind /'
+
+  reports its version:
+    exec: snap run termusic --version
+    exit-status: 0
+    stdout:
+      - '/^Termusic v[0-9]+\.[0-9]+\.[0-9]+/'
+
+  writes files in the real home:
+    # The space in the file name checks that arguments arrive intact.
+    exec: |
+      f="$HOME/Music/goss export.opml"
+      mkdir -p "$HOME/Music" && rm -f "$f" &&
+        snap run termusic podcast export "$f" >/dev/null &&
+        cat "$f" && rm "$f"
+    exit-status: 0
+    stdout:
+      - Termusic Podcast Feeds
+
+  cannot write hidden files in the home:
+    exec: snap run termusic podcast export "$HOME/.goss-denied.opml"
+    exit-status: 1
+    stderr:
+      - Permission denied
+
+  rejects an unknown log level:
+    # The logger would read "warning" as a module name and log nothing.
+    exec: |
+      trap 'sudo -n snap unset termusic log-level' EXIT
+      sudo -n snap set termusic log-level=warning
+    exit-status: 1
+    stderr:
+      - log-level must be
+
+  logs at the configured level:
+    exec: |
+      trap 'sudo -n snap unset termusic log-level' EXIT
+      sudo -n snap set termusic log-level=trace &&
+        snap run termusic podcast export /dev/null
+    exit-status: 0
+    stderr:
+      - ' TRACE termusic]'
+
+  saves default paths that work after a refresh:
+    # The socket path must not name a snap revision, and music is in the real
+    # home, not the snap's.
+    exec: |
+      . snap/tests/session.sh
+      snap run termusic podcast export /dev/null >/dev/null &&
+        cat "$cfg/privileged/termusic/server.toml"
+    exit-status: 0
+    timeout: 60000
+    stdout:
+      - 'socket_path = "{{.Env.HOME}}/snap/termusic/common/tmp/termusic.socket"'
+      - 'music_dirs = ["{{.Env.HOME}}/Music"]'
+
+  registers with MPRIS:
+    exec: |
+      . snap/tests/session.sh
+      exec 3>&1
+      {
+        retry busctl --timeout=2 --user get-property org.mpris.MediaPlayer2.termusic \
+          /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity >&3
+        sleep 3
+        printf q; sleep 1; printf y
+      } | timeout 30 script -qec 'snap run termusic' /dev/null >/dev/null
+    exit-status: 0
+    timeout: 60000
+    stdout:
+      - s "Termusic in Rust"
+
+  plays a track:
+    exec: |
+      . snap/tests/session.sh
+      tone "$tmp/tone.wav"
+      play "$tmp"
+    exit-status: 0
+    timeout: 60000
+    stdout:
+      - audible
+
+  plays a private library without the home plug:
+    # With home disconnected, termusic plays music kept in its own snap folder,
+    # using a config of its own.
+    exec: |
+      . snap/tests/session.sh
+      lib="$HOME/snap/termusic/common/Music"
+      # Stops here unless home is connected, so that it is never connected for you.
+      snap connections termusic | grep -q 'termusic:home  *:home ' || exit 1
+      created=; [ -d "$lib" ] || created=1
+      undo() {
+        sudo -n snap connect termusic:home
+        rm -f "$lib/termusic-goss.wav"
+        [ -z "$created" ] || rmdir "$lib"
+      }
+      sudo -n snap disconnect termusic:home || exit 1
+      snap run termusic podcast export /dev/null >/dev/null  # creates the library
+      tone "$lib/termusic-goss.wav"
+      play && cat "$cfg/unprivileged/termusic/server.toml"
+    exit-status: 0
+    timeout: 60000
+    stdout:
+      - audible
+      - 'music_dirs = ["{{.Env.HOME}}/snap/termusic/common/Music"]'
+      - 'download_dir = "{{.Env.HOME}}/snap/termusic/common/Music'

@@ -187,7 +187,7 @@ Files:
 |  `termusic-tui.log`   |  The TUI logs   |
 | `termusic-cover.EXT`  |   MPRIS cover   |
 
-The default log level is `WARNING` (can be changed via [`RUST_LOG`](https://docs.rs/env_logger/latest/env_logger/#enabling-logging)).
+The default log level is `INFO` (can be changed via [`RUST_LOG`](https://docs.rs/env_logger/latest/env_logger/#enabling-logging)).
 
 Note that log files are only created on the first log line to be saved.
 
@@ -203,6 +203,20 @@ cargo install termusic termusic-server --locked
 
 ```bash
 cargo binstall termusic termusic-server
+```
+
+#### Snap
+
+```bash
+sudo snap install termusic
+```
+
+The `.snap` files attached to GitHub releases carry signed build provenance.
+Verify one with:
+
+```bash
+gh attestation verify termusic_<version>_amd64.snap --repo tramhao/termusic \
+  --signer-workflow tramhao/termusic/.github/workflows/snap-release.yml
 ```
 
 ### From Source

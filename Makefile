@@ -82,3 +82,14 @@ wininstall: winrelease winpost
 wintest: win winpost
 
 fulltest: all-backends-test post
+
+# Snap packaging checks.
+snap-lint:
+	shellcheck snap/hooks/configure snap/local/termusic-wrapper snap/tests/session.sh
+
+# Blackbox tests of the installed snap.
+snap-test: snap-lint
+	# Name any missing tool now; goss would only report failed checks.
+	type goss pactl parec
+	# Tests share the snap's config and server, hence --max-concurrent 1.
+	goss -g snap/tests/goss.yaml validate --max-concurrent 1 --format documentation

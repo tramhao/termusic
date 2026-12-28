@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# log-level
+log_level="$(snapctl get log-level)"
+case "$log_level" in
+    "" | off | error | warn | info | debug | trace) ;;
+    *)
+        echo "log-level must be off, error, warn, info, debug or trace, not '$log_level'" >&2
+        exit 1
+        ;;
+esac
