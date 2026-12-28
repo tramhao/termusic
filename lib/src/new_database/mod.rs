@@ -203,6 +203,8 @@ impl Database {
                     title: true,
                     duration: true,
                     genre: true,
+                    disc_number: true,
+                    track_number: true,
                     ..Default::default()
                 },
             ) {

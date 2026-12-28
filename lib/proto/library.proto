@@ -3,6 +3,7 @@ package termusic.library;
 
 import "common.proto";
 import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
 
 // Interface to work with tracks, request their data and update them.
 // Due to this, it also handles database related operations.
@@ -89,9 +90,13 @@ message TrackMusic {
 
   string album = 5;
   string genre = 8;
-  
+
   google.protobuf.Timestamp added_at = 6;
   google.protobuf.Timestamp last_played_at = 7;
+
+  // We cannot use "optional" here, due to it only being introduced in protoc 3.15, but ubuntu 22 still has 3.12. The workaround is to use a intermediate message type which can be optional.
+  google.protobuf.UInt32Value disc_number = 9;
+  google.protobuf.UInt32Value track_number = 10;
 }
 
 // A representation of a podcast episode track.

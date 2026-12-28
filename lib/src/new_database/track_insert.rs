@@ -29,6 +29,8 @@ pub struct TrackInsertable<'a> {
     // Data on `tracks_metadata`
     pub(super) title: Option<&'a str>,
     pub(super) genre: Option<&'a str>,
+    pub(super) disc_number: Option<u32>,
+    pub(super) track_number: Option<u32>,
     pub(super) artist_display: Option<&'a str>,
 
     // mapped metadata
@@ -118,6 +120,8 @@ impl<'a> TrackInsertable<'a> {
 
             title,
             genre,
+            disc_number: metadata.disc_number,
+            track_number: metadata.track_number,
             artist_display,
 
             artists,
@@ -157,6 +161,8 @@ impl<'a> TrackInsertable<'a> {
             track: id,
             title: self.title,
             genre: self.genre,
+            disc_number: self.disc_number,
+            track_number: self.track_number,
             artist_display: self.artist_display,
         };
 
@@ -278,6 +284,8 @@ struct InsertTrackMetadata<'a> {
     // Direct data on `tracks_metadata`
     title: Option<&'a str>,
     genre: Option<&'a str>,
+    disc_number: Option<u32>,
+    track_number: Option<u32>,
     artist_display: Option<&'a str>,
 }
 
@@ -285,10 +293,11 @@ impl InsertTrackMetadata<'_> {
     /// Insert or update the current data with the file as identifier.
     fn upsert(&self, conn: &Connection) -> Result<Integer> {
         let mut stmt = conn.prepare_cached(indoc! {"
-            INSERT INTO tracks_metadata (track, title, genre, artist_display)
-            VALUES (:track, :title, :genre, :artist_display)
-            ON CONFLICT(track) DO UPDATE SET 
-                title=excluded.title, genre=excluded.genre, artist_display=excluded.artist_display
+            INSERT INTO tracks_metadata (track, title, genre, artist_display, disc_number, track_number)
+            VALUES (:track, :title, :genre, :artist_display, :disc_number, :track_number)
+            ON CONFLICT(track) DO UPDATE SET
+                title=excluded.title, disc_number=excluded.disc_number, track_number=excluded.track_number,
+                genre=excluded.genre, artist_display=excluded.artist_display
             RETURNING track;
         "})?;
 
@@ -297,6 +306,8 @@ impl InsertTrackMetadata<'_> {
                 ":track": self.track,
                 ":title": self.title,
                 ":genre": self.genre,
+                ":disc_number": self.disc_number,
+                ":track_number": self.track_number,
                 ":artist_display": self.artist_display,
             },
             |row| row.get(0),
@@ -404,6 +415,8 @@ mod tests {
             track: id,
             title: Some("test"),
             genre: Some("rock"),
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA"),
         };
 
