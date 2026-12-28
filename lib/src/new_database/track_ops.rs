@@ -75,6 +75,8 @@ pub struct TrackRead {
 
     // Data on `tracks_metadata`
     pub title: Option<String>,
+    pub disc_number: Option<u32>,
+    pub track_number: Option<u32>,
     pub genre: Option<String>,
     pub artist_display: Option<String>,
 
@@ -136,6 +138,7 @@ pub fn get_all_tracks(conn: &Connection, order: RowOrdering) -> Result<Vec<Track
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id = tracks_metadata.track
@@ -251,6 +254,7 @@ pub fn get_tracks_from_album(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -292,6 +296,7 @@ pub fn get_tracks_from_artist(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -340,6 +345,7 @@ pub fn get_tracks_from_genre(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         INNER JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -381,6 +387,7 @@ pub fn get_tracks_from_directory(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         LEFT JOIN tracks_metadata ON tracks.id = tracks_metadata.track
@@ -419,6 +426,7 @@ pub fn get_tracks_from_genre_like(
             tracks.added_at,
             tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         INNER JOIN tracks_metadata ON tracks.id = tracks_metadata.track
@@ -457,6 +465,7 @@ pub fn get_track_from_path(conn: &Connection, path: &Path) -> Result<TrackRead> 
             tracks.id AS track_id, tracks.file_dir, tracks.file_stem, tracks.file_ext, tracks.duration, tracks.last_position,
             tracks.added_at, tracks.total_play_count, tracks.last_played_at,
             tracks_metadata.title AS track_title, tracks_metadata.artist_display, tracks_metadata.genre,
+            tracks_metadata.disc_number, tracks_metadata.track_number,
             albums.id AS album_id, albums.title AS album_title
         FROM tracks
         INNER JOIN tracks_metadata ON tracks.id=tracks_metadata.track
@@ -504,6 +513,8 @@ fn common_row_to_trackread(conn: &Connection, row: &Row<'_>) -> TrackRead {
         Duration::from_secs(int)
     });
     let title = row.get("track_title").unwrap_or_default();
+    let disc_number = row.get("disc_number").unwrap();
+    let track_number = row.get("track_number").unwrap();
     let genre = row.get("genre").unwrap_or_default();
     let artist_display = row.get("artist_display").unwrap_or_default();
 
@@ -555,6 +566,8 @@ fn common_row_to_trackread(conn: &Connection, row: &Row<'_>) -> TrackRead {
         added_at,
         album,
         title,
+        disc_number,
+        track_number,
         genre,
         artist_display,
         artists,
@@ -771,6 +784,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA feat. ArtistB"),
             artists: vec![
                 Either::Left(ArtistInsertable { artist: "ArtistA" }.into()),
@@ -811,6 +826,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: Some(2),
+            track_number: Some(11),
             artist_display: Some("ArtistA"),
             artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
         };
@@ -840,6 +857,8 @@ mod tests {
                 }),
                 title: Some("file test".to_string()),
                 genre: None,
+                disc_number: Some(2),
+                track_number: Some(11),
                 artist_display: Some("ArtistA".to_string()),
                 artists: vec![ArtistRead {
                     id: 1,
@@ -869,6 +888,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA"),
             artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
         };
@@ -906,6 +927,8 @@ mod tests {
             )),
             title: Some("file test"),
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: Some("ArtistA"),
             artists: vec![Either::Left(ArtistInsertable { artist: "ArtistA" }.into())],
         };
@@ -1359,6 +1382,8 @@ mod tests {
             album: None,
             title: None,
             genre: None,
+            disc_number: None,
+            track_number: None,
             artist_display: None,
             artists: Vec::new(),
         };

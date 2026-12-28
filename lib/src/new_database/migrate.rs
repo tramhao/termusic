@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, TransactionBehavior, named_params};
 
 /// The Current Database schema version this application is meant to run against
-pub(super) const DB_VERSION: u32 = 2;
+pub(super) const DB_VERSION: u32 = 3;
 
 /// Helper function to get the `user_version` with a single function call.
 #[inline]
@@ -61,6 +61,10 @@ fn apply_migrations(conn: &Connection, mut user_version: u32) -> Result<()> {
         user_version = apply_version_2(conn)?;
     }
 
+    if user_version == 2 {
+        user_version = apply_version_3(conn)?;
+    }
+
     set_last_updated_at(conn)?;
     set_last_updated_with(conn)?;
 
@@ -86,6 +90,16 @@ fn apply_version_2(conn: &Connection) -> Result<u32> {
     conn.execute_batch(include_str!("./migrations/002.sql"))
         .context("Database version 2 migration failed")?;
     let user_version = set_user_version(conn, 2)?;
+
+    Ok(user_version)
+}
+
+/// Migrate the database from version 2 to version 3.
+fn apply_version_3(conn: &Connection) -> Result<u32> {
+    // Add disc_number and track_number columns to tracks_metadata
+    conn.execute_batch(include_str!("./migrations/003.sql"))
+        .context("Database version 3 migration failed")?;
+    let user_version = set_user_version(conn, 3)?;
 
     Ok(user_version)
 }
@@ -310,6 +324,42 @@ mod tests {
         assert_eq!(get_all_schemas(&conn), original_schema);
         assert_eq!(get_all_config_data(&conn), original_metadata);
         assert_migrated_track(&conn);
+    }
+
+    #[test]
+    fn version_two_migrates_to_three_with_null_disc_and_track_numbers() {
+        let mut conn = gen_database_raw();
+        version_one(&conn);
+        apply_version_2(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO tracks_metadata(track, title) VALUES (42, 'original')",
+            [],
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        assert_eq!(3, get_user_version(&conn).unwrap());
+        let columns: Vec<(String, String)> = conn
+            .prepare("SELECT name, type FROM pragma_table_info('tracks_metadata')")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for name in ["disc_number", "track_number"] {
+            assert_eq!(columns.iter().filter(|(col, _)| col == name).count(), 1);
+            assert!(columns.contains(&(name.into(), "INTEGER".into())));
+        }
+
+        let numbers: (Option<i64>, Option<i64>, String) = conn
+            .query_row(
+                "SELECT disc_number, track_number, title FROM tracks_metadata WHERE track = 42",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(numbers, (None, None, "original".into()));
     }
 
     #[test]
