@@ -7,7 +7,6 @@ set -eu
 # durable per-user state in $SNAP_USER_COMMON, which is per-user and shared across
 # revisions, and revision-local cache in $SNAP_USER_DATA. $SNAP_DATA and
 # $SNAP_COMMON are root-owned system locations, not per-user application state.
-export XDG_CONFIG_HOME="$SNAP_USER_COMMON/config"
 export XDG_DATA_HOME="$SNAP_USER_COMMON/data"
 export XDG_CACHE_HOME="$SNAP_USER_DATA/cache"
 
@@ -19,18 +18,27 @@ export XDG_CACHE_HOME="$SNAP_USER_DATA/cache"
 # refresh.
 export TMPDIR="$SNAP_USER_COMMON/tmp"
 
-mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$TMPDIR"
+mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$TMPDIR"
 
 # termusic leaves the stream cache of a podcast episode behind when it exits.
 # Unlinking it under a running server is safe, as the server holds it open.
 rm -f "$TMPDIR"/.termusic-stream-cache-*
 
-# snapd points HOME at the snap's per-revision data directory. Use the real
-# home instead so termusic's default music/podcast paths resolve to the user's
-# files, which are readable through the home interface.
-if [ -n "${SNAP_REAL_HOME:-}" ]; then
-    export HOME="$SNAP_REAL_HOME"
+# termusic's default music and podcast folder is $HOME/Music, and snapd points
+# HOME at the snap's per-revision data directory. With the home interface, use
+# the real home; without it, a private library in the snap folder. Each case has
+# its own config, library database and playlist, which nothing syncs (see
+# snapcraft.yaml).
+real_home="${SNAP_REAL_HOME:-$HOME}"
+if snapctl is-connected home; then
+    export HOME="$real_home"
+    export XDG_CONFIG_HOME="$SNAP_USER_COMMON/config/privileged"
+else
+    export HOME="$SNAP_USER_COMMON"
+    export XDG_CONFIG_HOME="$SNAP_USER_COMMON/config/unprivileged"
+    mkdir -p "$HOME/Music"
 fi
+mkdir -p "$XDG_CONFIG_HOME"
 
 # snapd gives the snap a private XDG_RUNTIME_DIR, so libpulse would look for
 # the sound server socket in the wrong place. Point it at the host socket (and
@@ -44,10 +52,10 @@ for candidate in "/run/user/$(id -u)/pulse/native" /run/pulse/native; do
 done
 if [ -n "$pulse_socket" ]; then
     export PULSE_SERVER="unix:$pulse_socket"
-    if [ -r "$HOME/.config/pulse/cookie" ]; then
-        export PULSE_COOKIE="$HOME/.config/pulse/cookie"
-    elif [ -r "$HOME/.pulse-cookie" ]; then
-        export PULSE_COOKIE="$HOME/.pulse-cookie"
+    if [ -r "$real_home/.config/pulse/cookie" ]; then
+        export PULSE_COOKIE="$real_home/.config/pulse/cookie"
+    elif [ -r "$real_home/.pulse-cookie" ]; then
+        export PULSE_COOKIE="$real_home/.pulse-cookie"
     fi
 fi
 

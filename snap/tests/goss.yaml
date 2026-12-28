@@ -64,7 +64,7 @@ command:
     exec: |
       . snap/tests/session.sh
       snap run termusic podcast export /dev/null >/dev/null &&
-        cat "$cfg/termusic/server.toml"
+        cat "$cfg/privileged/termusic/server.toml"
     exit-status: 0
     timeout: 60000
     stdout:
@@ -97,8 +97,8 @@ command:
       - audible
 
   plays a private library without the home plug:
-    # The snap description's private-library recipe: with home disconnected,
-    # termusic still plays music kept in its own snap folder.
+    # With home disconnected, termusic plays music kept in its own snap folder,
+    # using a config of its own.
     exec: |
       . snap/tests/session.sh
       lib="$HOME/snap/termusic/common/Music"
@@ -108,18 +108,15 @@ command:
       undo() {
         sudo -n snap connect termusic:home
         rm -f "$lib/termusic-goss.wav"
-        [ -z "$created" ] || rmdir "$lib/podcast" "$lib"
+        [ -z "$created" ] || rmdir "$lib"
       }
-      mkdir -p "$lib" && snap run termusic podcast export /dev/null >/dev/null &&
-        sed -i -e "s|^music_dirs = .*|music_dirs = [\"$lib\"]|" \
-          -e "s|^download_dir = .*|download_dir = \"$lib/podcast\"|" \
-          "$cfg/termusic/server.toml" &&
-        sudo -n snap disconnect termusic:home || exit 1
+      sudo -n snap disconnect termusic:home || exit 1
+      snap run termusic podcast export /dev/null >/dev/null  # creates the library
       tone "$lib/termusic-goss.wav"
-      play && cat "$cfg/termusic/server.toml"
+      play && cat "$cfg/unprivileged/termusic/server.toml"
     exit-status: 0
     timeout: 60000
     stdout:
       - audible
       - 'music_dirs = ["{{.Env.HOME}}/snap/termusic/common/Music"]'
-      - 'download_dir = "{{.Env.HOME}}/snap/termusic/common/Music/podcast"'
+      - 'download_dir = "{{.Env.HOME}}/snap/termusic/common/Music'

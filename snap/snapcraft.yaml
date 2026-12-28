@@ -11,8 +11,8 @@ description: |
   or iTerm2 graphics protocols.
 
   The snap is strictly confined. Its configuration, library database and
-  playlists live in ~/snap/termusic/common/config/termusic/, and its logs in
-  ~/snap/termusic/common/tmp/.
+  playlists live in ~/snap/termusic/common/config/privileged/termusic/, and
+  its logs in ~/snap/termusic/common/tmp/.
 
   What the snap can access:
   - Read and write non-hidden files anywhere in your home directory, through
@@ -32,24 +32,17 @@ description: |
 
   Private library
 
-  To keep termusic away from the rest of your home directory, give it a
-  library inside its own snap folder and disconnect home. First create the
-  folder, and copy or move your music into it:
+  To keep termusic away from the rest of your home directory, close it and
+  disconnect home:
 
-     mkdir -p ~/snap/termusic/common/Music
-
-  Then start termusic once and quit it, so that it writes its default
-  configuration. Finally, point it at that folder and disconnect home:
-
-     lib=$HOME/snap/termusic/common/Music
-     sed -i \
-       -e "s|^music_dirs = .*|music_dirs = [\"$lib\"]|" \
-       -e "s|^download_dir = .*|download_dir = \"$lib/podcast\"|" \
-       ~/snap/termusic/common/config/termusic/server.toml
      sudo snap disconnect termusic:home
 
-  The disconnection survives snap updates. Tag edits and podcast downloads then
-  only touch files in that folder. To undo it:
+  termusic then plays the music you put in ~/snap/termusic/common/Music, a
+  folder it creates on its next start. Tag edits and podcast downloads only
+  touch files there. Its configuration is separate too, in
+  ~/snap/termusic/common/config/unprivileged/termusic/: it starts fresh, and
+  nothing is copied between the two. The disconnection survives snap updates.
+  To get your previous setup back:
 
      sudo snap connect termusic:home
 
@@ -167,6 +160,9 @@ apps:
       # Grants read/write on non-hidden paths in $HOME: top-level dot entries
       # (~/.ssh, ~/.config) are denied, nested ones (a project's .git) are not.
       # Users can disconnect it; the description above has the recipe for that.
+      # The wrapper then switches config folders, from config/privileged to
+      # config/unprivileged in $SNAP_USER_COMMON. Nothing syncs the two, neither
+      # a hook nor the wrapper, on purpose: each saves its own library paths.
       - home
       # Optional: allow music libraries/downloads on USB sticks and other removable media.
       - removable-media
