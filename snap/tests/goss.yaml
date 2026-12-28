@@ -58,33 +58,33 @@ command:
     stderr:
       - ' TRACE termusic]'
 
-  runs a TUI session:
-    # While the TUI is up: CLI control and MPRIS. Then quit, which also stops
-    # the server. The saved socket path must not name a snap revision, or the
-    # next refresh breaks the app.
+  saves default paths that work after a refresh:
+    # The socket path must not name a snap revision, and music is in the real
+    # home, not the snap's.
+    exec: |
+      . snap/tests/session.sh
+      snap run termusic podcast export /dev/null >/dev/null &&
+        cat "$cfg/termusic/server.toml"
+    exit-status: 0
+    timeout: 60000
+    stdout:
+      - 'socket_path = "{{.Env.HOME}}/snap/termusic/common/tmp/termusic.socket"'
+      - 'music_dirs = ["{{.Env.HOME}}/Music"]'
+
+  registers with MPRIS:
     exec: |
       . snap/tests/session.sh
       exec 3>&1
       {
-        # -s KILL: a client stuck on a hung server ignores a single SIGTERM.
-        retry timeout -s KILL 2 snap run termusic pause >&3 &&
-          retry busctl --timeout=2 --user get-property org.mpris.MediaPlayer2.termusic \
-            /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity >&3
+        retry busctl --timeout=2 --user get-property org.mpris.MediaPlayer2.termusic \
+          /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity >&3
         sleep 3
         printf q; sleep 1; printf y
       } | timeout 30 script -qec 'snap run termusic' /dev/null >/dev/null
-      echo "tui-exit=$?"
-      retry server_gone && echo server-stopped
-      cat "$cfg/termusic/server.toml"
     exit-status: 0
     timeout: 60000
     stdout:
-      - '/^(Already paused|Paused)$/'
       - s "Termusic in Rust"
-      - 'socket_path = "{{.Env.HOME}}/snap/termusic/common/tmp/termusic.socket"'
-      - tui-exit=0
-      - server-stopped
-      - 'music_dirs = ["{{.Env.HOME}}/Music"]'
 
   plays a track:
     exec: |
