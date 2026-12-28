@@ -201,7 +201,9 @@ pub fn parse_metadata_from_file(
 ) -> Result<TrackMetadata> {
     let mut parse_options = ParseOptions::new();
 
-    parse_options = parse_options.read_cover_art(options.cover);
+    parse_options = parse_options
+        .read_properties(options.duration)
+        .read_cover_art(options.cover);
 
     let probe = Probe::open(path)?.options(parse_options);
 
