@@ -211,19 +211,20 @@ impl Caption {
             string[double_idx + 1..].parse().ok()?
         };
 
-        let centis_or_millis: u32 = if let Some(dot_idx) = dot_idx {
-            string[dot_idx + 1..].parse().ok()?
+        // the amount of digits decides the unit: ".5", ".50" and ".500" are all half a second
+        let millis: u32 = if let Some(dot_idx) = dot_idx {
+            let fraction = &string[dot_idx + 1..];
+            let value: u32 = fraction.parse().ok()?;
+            match fraction.len() {
+                1 => value * 100,
+                2 => value * 10,
+                // support non-standard ".xxx" (milliseconds)
+                _ => value,
+            }
         } else {
             0
         };
 
-        // support non-standard ".xxx" (milliseconds)
-        // will still have to below 1 second (999 milliseconds max)
-        let millis = if centis_or_millis < 99 {
-            centis_or_millis * 10
-        } else {
-            centis_or_millis
-        };
         let sum_millis = (u64::from(minutes) * 60 + u64::from(seconds)) * 1000 + u64::from(millis);
 
         Some(sum_millis)
@@ -374,6 +375,24 @@ mod tests {
                 text: "Lyrics beginning ...".into()
             },]
         );
+    }
+
+    #[test]
+    fn should_parse_fraction_by_digits() {
+        let parse = |time| Caption::parse_time(time).unwrap();
+
+        // centiseconds, 98 & 99 are the highest values
+        assert_eq!(parse("00:12.05"), 12_050);
+        assert_eq!(parse("00:12.98"), 12_980);
+        assert_eq!(parse("00:12.99"), 12_990);
+
+        // milliseconds, including ones with leading zeros
+        assert_eq!(parse("00:12.005"), 12_005);
+        assert_eq!(parse("00:12.050"), 12_050);
+        assert_eq!(parse("00:12.098"), 12_098);
+        assert_eq!(parse("00:12.990"), 12_990);
+
+        assert_eq!(parse("00:12.5"), 12_500);
     }
 
     #[test]
