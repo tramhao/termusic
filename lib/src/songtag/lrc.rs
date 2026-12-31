@@ -51,9 +51,8 @@ impl Lyric {
         self.captions.is_empty()
     }
 
-    /// Get the lyric text at `time` or next lowest (in seconds)
+    /// Get the lyric text at `time` or next lowest.
     ///
-    /// `time` is adjusted by +2 seconds.
     /// This function takes `self.offset` into account.
     ///
     /// # Panics
@@ -65,16 +64,8 @@ impl Lyric {
             return None;
         }
 
-        let mut time = i64::try_from(time.as_millis()).expect("Cannot represent input time as i64");
-
-        // use a 2 second offset because of client progress delay
-        let mut adjusted_time = time + 2000;
-        adjusted_time += self.offset;
-        if adjusted_time < 0 {
-            adjusted_time = 0;
-        }
-
-        time = adjusted_time;
+        let time = i64::try_from(time.as_millis()).expect("Cannot represent input time as i64");
+        let time = time.saturating_add(self.offset).max(0);
 
         let mut text = &self.captions.first()?.text;
         for caption in &self.captions {
@@ -577,18 +568,45 @@ mod tests {
         };
 
         assert_eq!(lyrics.get_text(Duration::from_secs(0)).unwrap(), "text1");
-        // plus 2 seconds as the function adjusts by 2 seconds
+        assert_eq!(lyrics.get_text(Duration::from_secs(1)).unwrap(), "text1");
         assert_eq!(
-            lyrics.get_text(Duration::from_secs(3 - 2)).unwrap(),
-            "text2"
+            lyrics.get_text(Duration::from_millis(2999)).unwrap(),
+            "text1"
         );
-        assert_eq!(
-            lyrics.get_text(Duration::from_secs(4 - 2)).unwrap(),
-            "text3"
-        );
-        assert_eq!(
-            lyrics.get_text(Duration::from_secs(5 - 2)).unwrap(),
-            "text4"
-        );
+        assert_eq!(lyrics.get_text(Duration::from_secs(3)).unwrap(), "text2");
+        assert_eq!(lyrics.get_text(Duration::from_secs(4)).unwrap(), "text3");
+        assert_eq!(lyrics.get_text(Duration::from_secs(5)).unwrap(), "text4");
+    }
+
+    #[test]
+    fn should_get_text_with_offset() {
+        let mut lyrics = Lyric {
+            offset: 2000,
+            captions: vec![
+                Caption {
+                    timestamp: 1000,
+                    text: "text1".into(),
+                },
+                Caption {
+                    timestamp: 3 * 1000,
+                    text: "text2".into(),
+                },
+                Caption {
+                    timestamp: 5 * 1000,
+                    text: "text3".into(),
+                },
+            ],
+        };
+
+        // explicit positive offset shifts lookup forward
+        assert_eq!(lyrics.get_text(Duration::from_secs(0)).unwrap(), "text1");
+        assert_eq!(lyrics.get_text(Duration::from_secs(1)).unwrap(), "text2");
+        assert_eq!(lyrics.get_text(Duration::from_secs(3)).unwrap(), "text3");
+
+        // negative offset clamps to 0 without underflow and shifts lookup backward
+        lyrics.offset = -2000;
+        assert_eq!(lyrics.get_text(Duration::from_secs(0)).unwrap(), "text1");
+        assert_eq!(lyrics.get_text(Duration::from_secs(4)).unwrap(), "text1");
+        assert_eq!(lyrics.get_text(Duration::from_secs(5)).unwrap(), "text2");
     }
 }
